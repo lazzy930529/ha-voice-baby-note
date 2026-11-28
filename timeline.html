@@ -216,10 +216,19 @@ function draw() {
   const xOf = i => L + i * colW;
 
 
-  // 夜间 22:00–07:00：极淡灰（几乎看不出，只是给深夜一个浅浅的底）
-  ctx.fillStyle = 'rgba(38, 48, 43, 0.045)';
-  ctx.fillRect(L, yOf(0), pw, yOf(7) - yOf(0));
-  ctx.fillRect(L, yOf(22), pw, yOf(24) - yOf(22));
+  // 夜间 22:00–07:00：几乎看不见的灰，边缘渐隐，不留硬边
+  const nightTint = (yTop, yBot, fadeTop, fadeBot) => {
+    const g = ctx.createLinearGradient(0, yTop, 0, yBot);
+    const a = 0.018, k = 0.16;
+    g.addColorStop(0, `rgba(38, 48, 43, ${fadeTop ? 0 : a})`);
+    if (fadeTop) g.addColorStop(k, `rgba(38, 48, 43, ${a})`);
+    if (fadeBot) g.addColorStop(1 - k, `rgba(38, 48, 43, ${a})`);
+    g.addColorStop(1, `rgba(38, 48, 43, ${fadeBot ? 0 : a})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(L, yTop, pw, yBot - yTop);
+  };
+  nightTint(yOf(0), yOf(7), false, true);
+  nightTint(yOf(22), yOf(24), true, false);
 
   // 30 分钟细格：一格 = 一列（一天）× 半小时
   ctx.strokeStyle = '#f4f6f5';
