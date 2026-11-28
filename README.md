@@ -147,6 +147,30 @@ HA 解析后经本地桥写进飞书多维表格，写一条：
 
 ---
 
+## 部署与迁移
+
+三种场景，详细步骤见 **[`docs/部署与迁移.md`](docs/部署与迁移.md)**：
+
+| 场景 | 怎么做 |
+|---|---|
+| **换台电脑开发** | `git clone` 就行，代码不依赖本机路径；桥的配置按 `--config` / 环境变量 / 同目录顺序查找 |
+| **搬到家用服务器（推荐）** | Ubuntu/Debian 装 Docker → `cp bridge_config.example.json bridge_config.json` 填好 → `docker compose up -d` |
+| **裸机跑** | Linux：`bash scripts/install-systemd.sh`；macOS：`bash scripts/install-launchd.sh` |
+
+一条命令起全部（HA + 桥）：
+
+```bash
+cp bridge_config.example.json bridge_config.json   # 填 app_id / app_secret / 表 id
+mkdir -p ha-config                                 # 首次为空，HA 自己生成
+docker compose up -d
+curl -s http://127.0.0.1:8735/health               # {"ok": true, ...}
+```
+
+硬性前提：**小爱音箱、HA、桥必须在同一局域网**，所以要常开的那台机器放家里；
+可以到处跑的是开发，不是运行。迁移要带走的东西（HA 的 `config` 目录、`bridge_config.json`）见文档第 6 节。
+
+---
+
 ## 文件说明
 
 | 文件 | 说明 |
@@ -164,6 +188,12 @@ HA 解析后经本地桥写进飞书多维表格，写一条：
 | `docs/小爱说话指令卡.md` | 说话指令卡（现行版本，含泵奶章节） |
 | `docs/指令卡-冰箱.html` | 冰箱图卡源文件（2480×3508），改完用 headless Chrome 重出图 |
 | `docs/指令卡-冰箱.png` / `-A4打印.pdf` | 图卡成品（300dpi，可直接打印） |
+| `docker-compose.yml` | **一键部署**：HA + 桥 两个容器，host 网络，开机自启 |
+| `bridge_config.example.json` | 桥配置模板（复制成 `bridge_config.json` 后填密钥与表 id） |
+| `.env.example` | compose 用：镜像源 / 时区（复制成 `.env`） |
+| `scripts/install-systemd.sh` / `install-launchd.sh` | Linux / macOS 把桥装成常驻服务 |
+| `scripts/run-local.sh` | 前台跑桥，调试用 |
+| `docs/部署与迁移.md` | **部署与迁移手册**：换电脑、上服务器、迁移数据、验收、排错 |
 | `archive/` | 归档目录：代码备份、文档备份、旧版图卡、一次性脚本、个人数据、历史文档（不进 git） |
 
 ---
@@ -266,6 +296,9 @@ ha-voice-baby-note/
 ├── README.md                          # 本文件
 ├── agent.md                           # ⭐ AI 构建指南
 ├── LICENSE
+├── docker-compose.yml                 # 一键部署：HA + 桥（host 网络）
+├── bridge_config.example.json          # 桥配置模板（真实配置不进 git）
+├── .env.example                        # 镜像源 / 时区
 ├── feishu_bridge.py                   # 本地桥：HA ↔ 飞书 Base（写记录 / 问答 / 回流）
 ├── diag_feishu_perm.py                # 飞书应用权限自检
 ├── docs/
@@ -273,7 +306,14 @@ ha-voice-baby-note/
 │   ├── 指令卡-冰箱.html                # 图卡源文件（2480×3508）
 │   ├── 指令卡-冰箱.png                 # 图卡成品（300dpi）
 │   ├── 指令卡-冰箱-A4打印.pdf           # A4 打印版
-│   └── 实现说明.md                     # 详细实现文档
+│   ├── 实现说明.md                     # 详细实现文档
+│   └── 部署与迁移.md                   # 换电脑 / 上服务器 / 迁移 / 排错
+├── scripts/                            # 部署与启动脚本
+│   ├── run-local.sh                    # 前台调试
+│   ├── install-systemd.sh              # Linux 常驻
+│   ├── install-launchd.sh              # macOS 常驻
+│   ├── bridge.service                  # systemd 模板
+│   └── com.baby.feishu-bridge.plist.template
 ├── ha/
 │   ├── configuration.template.yaml    # input_datetime + 模板传感器
 │   ├── automations.template.yaml      # 自动化（解析、记录、提醒、问答，含泵奶）

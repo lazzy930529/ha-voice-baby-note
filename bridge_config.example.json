@@ -1,0 +1,15 @@
+{
+  "app_id": "cli_替换成你的飞书应用 app_id",
+  "app_secret": "替换成 app_secret（不要提交到仓库）",
+  "base_token": "替换成多维表格的 app_token",
+  "table_id": "替换成「喂养」表的 table_id",
+  "ha_base": "http://127.0.0.1:8123",
+  "port": 8735,
+  "tables": {
+    "喂养": "替换成 table_id",
+    "排泄": "替换成 table_id",
+    "睡眠": "替换成 table_id",
+    "生长": "替换成 table_id",
+    "泵奶": "替换成 table_id"
+  }
+}

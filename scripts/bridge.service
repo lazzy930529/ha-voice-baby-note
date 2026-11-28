@@ -1,0 +1,18 @@
+[Unit]
+Description=飞书桥（小爱喂养日记 HA <-> 飞书多维表格）
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__REPO__
+ExecStart=__PY__ -u __REPO__/feishu_bridge.py --config __REPO__/bridge_config.json
+Environment=FEISHU_BRIDGE_CONFIG=__REPO__/bridge_config.json
+Environment=TZ=Asia/Shanghai
+Restart=always
+RestartSec=5
+StandardOutput=append:__REPO__/.feishu_bridge.log
+StandardError=append:__REPO__/.feishu_bridge.log
+
+[Install]
+WantedBy=multi-user.target

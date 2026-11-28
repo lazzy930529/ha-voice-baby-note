@@ -6,8 +6,9 @@
 - 回流：每 120 秒把 Base 里最新的喂奶/体温/体重/身高推回 HA 基准
 - token 自己缓存，提前刷新
 
-配置：/Users/lwpc/ha-baby-test/bridge_config.json
-日志：/Users/lwpc/ha-baby-note/.feishu_bridge.log
+配置查找顺序：--config 参数 → 环境变量 FEISHU_BRIDGE_CONFIG
+            → 本文件同目录的 bridge_config.json → ~/ha-baby-test/bridge_config.json
+日志：写 stdout，交给 launchd / systemd / docker 收集
 """
 import datetime as dt
 import json
@@ -17,7 +18,34 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-CFG = json.load(open('/Users/lwpc/ha-baby-test/bridge_config.json'))
+import argparse
+import os
+import pathlib
+
+HERE = pathlib.Path(__file__).resolve().parent
+_LEGACY_CFG = pathlib.Path.home() / 'ha-baby-test' / 'bridge_config.json'
+
+
+def load_config():
+    """按 --config → 环境变量 → 同目录 → 老路径 找配置，找不到就报错退出。"""
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument('--config', default=None)
+    args, _ = ap.parse_known_args()
+
+    candidates = []
+    if args.config:
+        candidates.append(pathlib.Path(args.config).expanduser())
+    if os.environ.get('FEISHU_BRIDGE_CONFIG'):
+        candidates.append(pathlib.Path(os.environ['FEISHU_BRIDGE_CONFIG']).expanduser())
+    candidates += [HERE / 'bridge_config.json', _LEGACY_CFG]
+
+    for path in candidates:
+        if path.is_file():
+            return json.loads(path.read_text(encoding='utf-8')), path
+    raise SystemExit('找不到配置文件，已查找：' + '、'.join(str(c) for c in candidates))
+
+
+CFG, CFG_PATH = load_config()
 APP_ID, APP_SECRET = CFG['app_id'], CFG['app_secret']
 BASE_TOKEN, TABLE_ID = CFG['base_token'], CFG['table_id']
 HA = CFG['ha_base']            # http://localhost:8123

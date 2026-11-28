@@ -1,13 +1,37 @@
 """飞书应用在多维表格上的权限自检。
 
-用法：/usr/local/bin/python3 diag_feishu_perm.py
+用法：python3 diag_feishu_perm.py [--config 配置路径]
 输出：逐个接口打印 HTTP 状态 / 飞书 code / msg，用来判断缺的是哪一种权限。
 """
 import json
 import urllib.error
 import urllib.request
 
-CFG = json.load(open('/Users/lwpc/ha-baby-test/bridge_config.json'))
+import argparse
+import os
+import pathlib
+
+HERE = pathlib.Path(__file__).resolve().parent
+_LEGACY_CFG = pathlib.Path.home() / 'ha-baby-test' / 'bridge_config.json'
+
+
+def load_config():
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument('--config', default=None)
+    args, _ = ap.parse_known_args()
+    candidates = []
+    if args.config:
+        candidates.append(pathlib.Path(args.config).expanduser())
+    if os.environ.get('FEISHU_BRIDGE_CONFIG'):
+        candidates.append(pathlib.Path(os.environ['FEISHU_BRIDGE_CONFIG']).expanduser())
+    candidates += [HERE / 'bridge_config.json', _LEGACY_CFG]
+    for path in candidates:
+        if path.is_file():
+            return json.loads(path.read_text(encoding='utf-8'))
+    raise SystemExit('找不到配置文件：' + '、'.join(str(c) for c in candidates))
+
+
+CFG = load_config()
 APP_ID, APP_SECRET = CFG['app_id'], CFG['app_secret']
 BASE, TBL = CFG['base_token'], CFG['table_id']
 

@@ -28,3 +28,9 @@ __pycache__/
 
 # 归档目录（不进 git）
 archive/
+
+# 部署运行时配置（含凭据，不进 git）
+bridge_config.json
+.env
+.env.local
+ha-config/
