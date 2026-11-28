@@ -231,7 +231,7 @@
           {%- elif '喝水' in t or '喂水' in t or '几口水' in t or '些水' in t or '一点水' in t -%}{%- set kind = '喝水' -%}
           {%- elif '辅食' in t or '米糊' in t or '米粉' in t or '果泥' in t or '菜泥' in t or '肉泥' in t or '粥' in t or '蛋黄' in t or '面条' in t or '米饭' in t or '吃了饭' in t -%}{%- set kind = '辅食' -%}
           {%- elif '睡了' in t or '睡着' in t or '入睡' in t or '睡觉' in t or '午睡' in t or '小睡' in t or '要睡' in t -%}{%- set kind = '睡眠' -%}
-          {%- elif '醒' in t -%}{%- set kind = '醒来' -%}
+          {%- elif '醒' in t or '起床' in t or '起了' in t -%}{%- set kind = '醒来' -%}
           {%- elif '喂奶' in t or '喝奶' in t or '吃奶' in t or '奶粉' in t or '母乳' in t or '亲喂' in t or '瓶喂' in t or '奶瓶喂' in t or '喂了' in t or '喂完' in t or '喂过' in t or '奶' in t -%}{%- set kind = '喂奶' -%}
           {%- elif amt > 0 or dur > 0 -%}{%- set kind = '喂奶' -%}
           {%- endif -%}

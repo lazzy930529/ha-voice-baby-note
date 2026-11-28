@@ -61,7 +61,7 @@ KIND_TABLE = {'喂奶': '喂养', '吐奶': '喂养', '辅食': '喂养', '喝�
 TABLE_FIELDS = {
     '喂养': ['记录时间', '类型', '奶量(ml)', '时长(分钟)', '侧别', '水量(ml)', '原话', '来源'],
     '排泄': ['记录时间', '类型', '原话', '来源'],
-    '睡眠': ['记录时间', '类型', '时长(分钟)', '原话', '来源'],
+    '睡眠': ['记录时间', '类型', '结束时间', '时长(分钟)', '原话', '来源'],
     '生长': ['记录时间', '类型', '体温(℃)', '体重(kg)', '身高(cm)', '原话', '来源'],
     '泵奶': ['记录时间', '毫升(ml)', '侧别', '时长(分钟)', '原话', '来源'],
 }
@@ -71,9 +71,9 @@ _cache = {'rows': [], 'at': 0}
 _lock = threading.Lock()
 
 
-def _req(url, data=None, headers=None, timeout=10):
+def _req(url, data=None, headers=None, timeout=10, method=None):
     body = json.dumps(data).encode() if data is not None else None
-    req = urllib.request.Request(url, data=body,
+    req = urllib.request.Request(url, data=body, method=method,
                                  headers={'Content-Type': 'application/json', **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
@@ -92,8 +92,15 @@ def token():
 
 
 def api(method, path, data=None, timeout=12):
-    return _req(f'https://open.feishu.cn/open-apis{path}', data,
-                {'Authorization': f'Bearer {token()}'}, timeout=timeout)
+    """飞书返回 4xx 时把错误体也解析出来，便于日志和播报里看到真实原因。"""
+    try:
+        return _req(f'https://open.feishu.cn/open-apis{path}', data,
+                    {'Authorization': f'Bearer {token()}'}, timeout=timeout, method=method)
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read())
+        except Exception:
+            return {'code': -1, 'msg': f'HTTP {e.code}'}
 
 
 def ha_webhook(hook, payload):
@@ -120,7 +127,7 @@ def to_ms(v):
     return int(d.timestamp() * 1000) if d else None
 
 
-FIELDS = ['记录时间', '类型', '奶量(ml)', '毫升(ml)', '时长(分钟)', '侧别', '水量(ml)',
+FIELDS = ['记录时间', '结束时间', '类型', '奶量(ml)', '毫升(ml)', '时长(分钟)', '侧别', '水量(ml)',
           '体温(℃)', '体重(kg)', '身高(cm)', '原话']
 
 
@@ -131,6 +138,10 @@ def _read_table(name, tid):
         try:
             r = api('GET', f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records?page_size=200',
                     timeout=25)
+            if r.get('code') in (1254607, 1254291):
+                print(f'读表未就绪 {name}，重试', flush=True)
+                time.sleep(1.5 + attempt)
+                continue
             if r.get('code') != 0:
                 print(f'读表失败 {name} {r}', flush=True)
                 return []
@@ -222,15 +233,79 @@ def key(item):
             (item.get('原话') or '').strip())
 
 
+SLEEP_MAX_MIN = 18 * 60        # 单段睡眠上限（分钟），超过多半是忘了说「醒了」
+SLEEP_OPEN_HOURS = 14          # 未闭合超过这么久，视为历史遗留，不再配对/提醒
+SLEEP_REMIND_HOURS = 6         # 未闭合多久开始提醒补说
+_reminded = set()              # 已提醒过的睡眠记录，避免反复播报
+
+
+def fmt_mins(m):
+    h, m = divmod(int(m), 60)
+    if h and m:
+        return f'{h}小时{m}分钟'
+    if h:
+        return f'{h}小时'
+    return f'{m}分钟'
+
+
+def _open_sleep():
+    """最近一条还没闭合的睡眠：写了入睡时间，但没有结束时间也没有时长。"""
+    now = dt.datetime.now()
+    cand = [x for x in _table_rows('睡眠')
+            if x.get('类型') == '睡眠' and to_dt(x.get('记录时间'))
+            and not x.get('结束时间') and not x.get('时长(分钟)')
+            and (now - to_dt(x['记录时间'])).total_seconds() <= SLEEP_OPEN_HOURS * 3600]
+    if not cand:
+        return None
+    return max(cand, key=lambda x: to_dt(x['记录时间']))
+
+
+def close_sleep(payload):
+    """「宝宝醒了」：把最近一条未闭合的睡眠补上结束时间和时长，并播报睡了多久。
+
+    不写单独「醒来」行 —— 睡眠表一行就是一段睡眠。
+    """
+    end = to_dt(payload.get('time')) or dt.datetime.now()
+    op = _open_sleep()
+    if not op:
+        return {'ok': True, 'closed': False, 'reason': '没有未闭合的睡眠记录'}
+    start = to_dt(op['记录时间'])
+    mins = int(round((end - start).total_seconds() / 60))
+    if mins <= 0:
+        return {'ok': False, 'closed': False, 'error': '醒来时间早于入睡时间，没改'}
+    if mins > SLEEP_MAX_MIN:
+        ha_webhook('baby_warn', {'text': '宝宝这一段睡得有点久，是不是忘了说醒来？这次先不自动算，你看一下记录。'})
+        return {'ok': True, 'closed': False, 'reason': f'跨度 {mins} 分钟，超过上限，未闭合'}
+    tid = TABLE_IDS['睡眠']
+    r = api('PUT', f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records/{op["record_id"]}',
+            {'fields': {'结束时间': to_ms(end), '时长(分钟)': mins}})
+    if r.get('code') != 0:
+        ha_webhook('baby_warn', {'text': '这次睡眠时长没算上，请再说一遍「宝宝醒了」。'})
+        return {'ok': False, 'error': str(r)[:200]}
+    op['结束时间'] = to_ms(end)      # 同步缓存，问答立刻能读到
+    op['时长(分钟)'] = float(mins)
+    ha_webhook('baby_answer', {'text': f'宝宝醒了，这次睡了{fmt_mins(mins)}。'})
+    print(f'睡眠闭合 {op["record_id"]} {fmt_mins(mins)}', flush=True)
+    return {'ok': True, 'closed': True, 'minutes': mins, 'record_id': op['record_id']}
+
+
 def create(payload):
     kind = payload.get('kind')
+    if kind == '醒来':
+        return close_sleep(payload)
     when = payload.get('time')
     tname = KIND_TABLE.get(kind, '喂养')
     tid = TABLE_IDS.get(tname)
     if not tid:
         return {'ok': False, 'error': f'没有「{tname}」这张表'}
-    when_norm = str(when or '')[:16]          # 去重键用「到分钟」
-    f = {'记录时间': to_ms(when), '类型': kind, '原话': payload.get('raw', ''), '来源': '小爱'}
+    end_dt = to_dt(when) or dt.datetime.now()
+    when_dt = end_dt
+    if kind == '睡眠' and payload.get('minutes'):
+        when_dt = end_dt - dt.timedelta(minutes=int(payload['minutes']))   # 直接报了时长，回溯成完整一段
+    when_norm = when_dt.strftime('%Y-%m-%d %H:%M')
+    f = {'记录时间': to_ms(when_dt), '类型': kind, '原话': payload.get('raw', ''), '来源': '小爱'}
+    if kind == '睡眠' and payload.get('minutes'):
+        f['结束时间'] = to_ms(end_dt)
     if payload.get('amt'):
         amt_field = '水量(ml)' if kind == '喝水' else ('毫升(ml)' if kind == '泵奶' else '奶量(ml)')
         f[amt_field] = float(payload['amt'])
@@ -269,14 +344,14 @@ def create(payload):
                 for k in FIELDS:
                     item[k] = f.get(k)
                 _tcache.setdefault(tname, {'rows': [], 'at': time.time()})['rows'].append(item)
-                ha_webhook('baby_feishu_record', {'type': kind, 'time': when})
+                ha_webhook('baby_feishu_record', {'type': kind, 'time': when_dt.strftime('%Y-%m-%d %H:%M')})
                 return {'ok': True, 'record_id': rec.get('record_id'),
                         'table': tname, 'attempt': attempt}
             last_err = r
         except Exception as e:
             last_err = str(e)
         time.sleep(0.6 * (attempt + 1))
-    ha_webhook('baby_warn', {'text': f'这次没记上：{kind} {when}。请再说一遍。'})
+    ha_webhook('baby_warn', {'text': f'这次没记上：{kind} {when_dt:%Y-%m-%d %H:%M}。请再说一遍。'})
     return {'ok': False, 'error': str(last_err)[:200]}
 
 
@@ -404,9 +479,15 @@ def answer(text):
         pre = '昨天' if '昨天' in text else '今天'
         if subj == '睡眠':
             mins = sum(int(x.get('时长(分钟)') or 0) for x in items if x.get('类型') == '睡眠')
+            op = _open_sleep()
+            tail = ''
+            if op and to_dt(op['记录时间']).date() == day:
+                tail = f"，{to_dt(op['记录时间']):%H点%M分}开始睡到现在还没说醒"
             if not items:
                 return f'{pre}还没有睡眠记录。'
-            return f"{pre}记录了{len(items)}次，睡了{mins // 60}小时{mins % 60}分钟。" if mins else f'{pre}有{len(items)}次睡眠记录。'
+            if not mins:
+                return f'{pre}有{len(items)}次睡眠记录' + (tail or '，还没算出时长。')
+            return f"{pre}睡了{fmt_mins(mins)}，共{len(items)}次{tail}。"
         if not items:
             return f'{pre}还没有{word}的记录。'
         if subj == '喝水':
@@ -432,6 +513,19 @@ def answer(text):
     return f"上次喂奶是{fmt(feeds[-1])}，距今{gap.seconds // 3600}小时{gap.seconds % 3600 // 60}分钟。"
 
 
+def sleep_reminder():
+    """未闭合超过 6 小时、且不在深夜，就播一句问一下，让家长补说「醒了」。"""
+    op = _open_sleep()
+    if not op or op['record_id'] in _reminded:
+        return
+    start = to_dt(op['记录时间'])
+    age = (dt.datetime.now() - start).total_seconds() / 3600
+    if SLEEP_REMIND_HOURS <= age <= 12 and 9 <= dt.datetime.now().hour <= 19:
+        _reminded.add(op['record_id'])
+        ha_webhook('baby_warn', {'text': f'宝宝从{start:%H点%M分}睡到现在还没说醒，'
+                                        '要是醒了跟我说一声，我把时长补上。'})
+
+
 def periodic():
     """后台并行刷新四张表缓存，再把最新数据推回 HA 基准（提醒和播报都跟飞书）。"""
     while True:
@@ -454,6 +548,10 @@ def periodic():
                                 'value': x[fld]})
         except Exception as e:
             print('回流失败', e, flush=True)
+        try:
+            sleep_reminder()
+        except Exception as e:
+            print('睡眠提醒失败', e, flush=True)
         time.sleep(60)
 
 
@@ -476,8 +574,12 @@ class H(BaseHTTPRequestHandler):
                 counts = {n: 0 for n in TABLE_IDS}
                 for x in rs:
                     counts[x.get('表')] = counts.get(x.get('表'), 0) + 1
+                op = _open_sleep()
                 self._send({'ok': True, 'rows': len(rs), 'tables': counts,
-                            'cached': sorted(_tcache)})
+                            'cached': sorted(_tcache),
+                            'sleep_open': ({'record_id': op['record_id'],
+                                            'start': to_dt(op['记录时间']).strftime('%Y-%m-%d %H:%M')}
+                                           if op else None)})
             except Exception as e:
                 self._send({'ok': False, 'error': str(e)}, 500)
         else:
