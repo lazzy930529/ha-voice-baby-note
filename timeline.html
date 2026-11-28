@@ -288,13 +288,19 @@ function draw() {
   const events = payload.events || [];
   const sleepOpen = events.find(e => e.kind === '睡眠' && e.open);
   const FEED_H = 0.5;
+  const gap = Math.min(pxd * 0.35, n <= 7 ? 10 : n <= 14 ? 6 : 3.5);
 
   function addBlock(i, h1, h2, color, e) {
-    const x = xOf(i), w = pxd;
+    const x = xOf(i) + gap / 2, w = Math.max(2, pxd - gap);
     const y1 = yOf(h1), y2 = yOf(Math.min(24, Math.max(h2, h1 + 0.02)));
     const hh = Math.max(2, y2 - y1);
+    ctx.beginPath();
+    roundRect(x, y1, w, hh, Math.min(4, w / 2));
     ctx.fillStyle = color;
-    ctx.fillRect(x, y1, w, hh);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, .8)';
+    ctx.lineWidth = .8;
+    ctx.stroke();
     rects.push({ x, y: y1, w, h: hh, e });
   }
 
@@ -338,7 +344,7 @@ function draw() {
   for (const d of dots) {
     const cx = xOf(d.idx) + pxd / 2;
     const cy = yOf(d.hf);
-    const r = Math.min(9, Math.max(2.6, pxd * 0.2));
+    const r = Math.min(4.8, Math.max(2.6, pxd * 0.1));
     ctx.globalAlpha = d.e.kind === '尿尿' ? .8 : 1;
     ctx.fillStyle = COLORS[d.e.kind] || '#b9c4bd';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
@@ -415,6 +421,14 @@ function buildLegend() {
     });
     el.appendChild(b);
   }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
 }
 
 function labelOf(e) {
