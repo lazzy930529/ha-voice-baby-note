@@ -340,7 +340,9 @@ function draw() {
   for (const d of dots) {
     const cx = xOf(d.idx) + pxd / 2;
     const cy = yOf(d.hf);
-    const r = Math.min(3.8, Math.max(2.2, pxd * 0.085));
+    // 圆点跟格子成比例：直径不超过一个格子（列宽 × 半小时高）的短边
+    const cellShort = Math.min(pxd, pxh / 2);
+    const r = Math.max(2, cellShort * 0.42);
     ctx.globalAlpha = d.e.kind === '尿尿' ? .8 : 1;
     ctx.fillStyle = COLORS[d.e.kind] || '#b9c4bd';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
