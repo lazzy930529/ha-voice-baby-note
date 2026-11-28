@@ -215,13 +215,6 @@ function draw() {
   const yOf = hf => T + (hf / 24) * ph;
   const xOf = i => L + i * colW;
 
-  // 夜间底色：22:00–07:00（与色块同宽，留出天与天的缝）
-  ctx.fillStyle = 'rgba(232, 213, 226, 0.34)';
-  for (let i = 0; i < n; i++) {
-    const nx = xOf(i) + gap / 2;
-    ctx.fillRect(nx, yOf(0), innerW, yOf(7) - yOf(0));
-    ctx.fillRect(nx, yOf(22), innerW, yOf(24) - yOf(22));
-  }
 
   // 30 分钟细格：一格 = 一列（一天）× 半小时
   ctx.strokeStyle = '#f4f6f5';
