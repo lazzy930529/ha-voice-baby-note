@@ -159,7 +159,7 @@ const SERIES = [
 const hidden = new Set();
 const NO_PLOT = new Set(['体重', '身高', '体温']);
 const AUTO_MS = 120000;
-const ZMIN = 1, ZMAX = 6;
+const ZMIN = 1, ZMAX = 3;
 
 const c = document.getElementById('c');
 const ctx = c.getContext('2d');
@@ -388,7 +388,9 @@ function draw() {
   const dStep = Math.max(1, Math.ceil(34 / pxd));
   for (let i = i0; i < i1; i++) {
     if (i % dStep !== 0 && i !== n - 1) continue;
-    ctx.fillText(dayLabel(i), xOf(i) + pxd / 2, T + ph + 7);
+    const cx = xOf(i) + pxd / 2;
+    if (cx < L + 12 || cx > L + pw - 8) continue;   // 半截日期不画，免得被裁成残字
+    ctx.fillText(dayLabel(i), cx, T + ph + 7);
   }
 
   // 今天那列左缘
