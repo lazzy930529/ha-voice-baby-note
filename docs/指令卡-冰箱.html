@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-canvas-width="2480" data-canvas-height="3508" style="width:2480px;height:3508px;">
+<head>
+<meta charset="UTF-8">
+<style>
+  @font-face {
+    font-family: 'SH';
+    src: url('https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/source-han-sans-sc-vf/source-han-sans-sc-vf.otf') format('opentype');
+    font-weight: 250 900;
+    font-style: normal;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { margin:0; padding:0; }
+  body {
+    width:2480px; height:3508px;
+    font-family: 'SH', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background:#FBF6EE;
+    color:#22302E;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { width:2480px; height:3508px; padding:104px 120px 66px;
+    display:flex; flex-direction:column; }
+
+  .head { display:flex; align-items:flex-end; justify-content:space-between; }
+  .kicker { font-size:36px; letter-spacing:6px; color:#B4713F; font-weight:700; }
+  h1 { font-size:94px; line-height:1.1; font-weight:800; letter-spacing:2px; margin-top:14px; }
+  h1 span { color:#2C7A6B; }
+  .seal { width:300px; text-align:right; color:#6B7C78; font-size:34px; line-height:1.5; }
+
+  .rule {
+    margin-top:24px; background:#2C7A6B; border-radius:36px;
+    display:flex; align-items:center; padding:26px 52px; gap:36px;
+  }
+  .rule .num { width:104px;height:104px;border-radius:52px;background:#FBF6EE;color:#2C7A6B;
+    flex:0 0 auto;
+    font-size:52px;font-weight:800;display:flex;align-items:center;justify-content:center; }
+  .rule .txt { color:#FFFFFF; font-size:44px; font-weight:700; letter-spacing:1px; line-height:1.35; }
+  .rule .txt b { color:#FFD9A0; font-weight:800; }
+
+  .cols { display:flex; gap:52px; margin-top:28px; flex:1; min-height:0; }
+  .col { width:1094px; height:100%; display:flex; flex-direction:column; justify-content:space-between; }
+
+  .card { background:#FFFFFF; border-radius:34px; border:3px solid #EADFD0; padding:28px 42px; overflow:hidden; }
+  .card h2 { font-size:52px; font-weight:800; display:flex; align-items:center; gap:18px; }
+  .card h2 .ic { font-size:52px; }
+  .card h2 small { font-size:32px; font-weight:600; color:#8A9A96; margin-left:auto; letter-spacing:1px;}
+  .card .sub { font-size:32px; color:#8A9A96; margin-top:12px; }
+
+  .row { display:flex; align-items:center; gap:24px; padding:8px 0; border-bottom:2px dashed #F0E7DA; }
+  .row:last-child { border-bottom:none; }
+  .say { font-size:42px; font-weight:600; line-height:1.35; }
+  .arrow { font-size:38px; color:#C9B49B; }
+  .res { font-size:34px; color:#2C7A6B; font-weight:700; white-space:nowrap; }
+
+  .feed h2 { color:#B4713F; }
+  .poop h2 { color:#8A6D3B; }
+  .sleep h2 { color:#4C6FA0; }
+  .grow h2  { color:#B5534F; }
+  .pump h2  { color:#2C7A6B; }
+  .pump .row { padding:6px 0; }
+
+  .tip { margin-top:18px; background:#FFF3DE; border-left:14px solid #E2A25A; border-radius:14px;
+    padding:18px 24px; font-size:32px; line-height:1.5; color:#7A5326; font-weight:600; }
+  .tip b { color:#B4713F; }
+
+  .warn { margin-top:16px; background:#FDECEA; border-left:14px solid #D97A72; border-radius:14px;
+    padding:18px 24px; font-size:32px; line-height:1.5; color:#8E3B36; font-weight:600; }
+
+  .qlist .row { padding:7px 0; }
+  .qlist .say { font-size:42px; }
+  .qlist .res { font-size:34px; color:#4C6FA0; white-space:normal; }
+
+  .bad { color:#B03A32; text-decoration:line-through; text-decoration-thickness:4px; }
+
+</style>
+</head>
+<body>
+<main data-canvas-root style="width:2480px;height:3508px;">
+
+  <div class="head">
+    <div>
+      <div class="kicker">小爱喂养记录 · 说话指令</div>
+      <h1>喊一声<span>小爱同学</span>，数据就进飞书</h1>
+    </div>
+    <div class="seal">贴在冰箱上<br>或存手机相册</div>
+  </div>
+
+  <div class="rule">
+    <div class="num">!</div>
+    <div class="txt">记宝宝的事：每句带<b>“悦悦/宝宝”</b>；<b>妈妈泵奶例外</b>，说泵奶词就记 —— 一句话说完，<b>停 8 秒</b></div>
+  </div>
+
+  <div class="cols">
+    <div class="col">
+
+      <div class="card feed">
+        <h2><span class="ic">🍼</span>喂养<small>→ 喂养表</small></h2>
+        <div class="row"><div class="say">喂奶150毫升<br><span style="color:#8A9A96;font-size:34px;">（或“喂奶一百五”）</span></div><div class="arrow">→</div><div class="res">150ml</div></div>
+        <div class="row"><div class="say">喂了15分钟奶，喂的左侧</div><div class="arrow">→</div><div class="res">15分钟·左侧</div></div>
+        <div class="row"><div class="say">亲喂二十分钟，左边</div><div class="arrow">→</div><div class="res">20分钟·左</div></div>
+        <div class="row"><div class="say">宝宝吐奶了 · 溢奶了 · 回奶了</div><div class="arrow">→</div><div class="res">吐奶</div></div>
+        <div class="row"><div class="say">吃了米粉 · 蛋黄 · 面条 · 粥</div><div class="arrow">→</div><div class="res">辅食</div></div>
+        <div class="row"><div class="say">喝水50毫升 · 喝了几口水</div><div class="arrow">→</div><div class="res">喝水</div></div>
+        <div class="tip">奶量<b>带不带“毫升”都行</b>：喂奶150 = 150ml；中文数字、裸数字都认。</div>
+      </div>
+
+      <div class="card poop">
+        <h2><span class="ic">💩</span>排泄<small>→ 排泄表</small></h2>
+        <div class="row"><div class="say">尿了 · 换尿布了</div><div class="arrow">→</div><div class="res">尿尿</div></div>
+        <div class="row"><div class="say">拉了臭臭 · 大便了 · 拉屎了</div><div class="arrow">→</div><div class="res">便便</div></div>
+        <div class="row"><div class="say">小便了 · 拉了两次 · 拉稀了</div><div class="arrow">→</div><div class="res">尿尿 / 便便</div></div>
+      </div>
+
+      <div class="card sleep">
+        <h2><span class="ic">😴</span>睡眠<small>→ 睡眠表</small></h2>
+        <div class="row"><div class="say">睡了80分钟</div><div class="arrow">→</div><div class="res">睡眠80分钟</div></div>
+        <div class="row"><div class="say">宝宝睡了 · 醒了</div><div class="arrow">→</div><div class="res">睡眠 / 醒来</div></div>
+        <div class="row"><div class="say">下午两点睡了40分钟</div><div class="arrow">→</div><div class="res">14:00 · 40分钟</div></div>
+        <div class="tip">“<b>睡了1小时20分钟</b>”也认，会自动算成 80 分钟。睡前喂奶请说“睡前喂了90毫升”，不会被记成睡眠。</div>
+      </div>
+
+      <div class="card grow">
+        <h2><span class="ic">🌡</span>生长<small>→ 生长表</small></h2>
+        <div class="row"><div class="say">体温36度8 <span style="font-size:32px;color:#8A9A96;">（或“三十七度五”）</span></div><div class="arrow">→</div><div class="res">36.8℃</div></div>
+        <div class="row"><div class="say">体重6.5公斤 · 体重12斤</div><div class="arrow">→</div><div class="res">6.5kg / 6.0kg</div></div>
+        <div class="row"><div class="say">身高60厘米</div><div class="arrow">→</div><div class="res">60cm</div></div>
+      </div>
+
+      <div class="card pump">
+        <h2><span class="ic">🥛</span>妈妈泵奶<small>→ 泵奶表</small></h2>
+        <div class="row"><div class="say">妈妈泵奶了，120毫升</div><div class="arrow">→</div><div class="res">泵奶120ml</div></div>
+        <div class="row"><div class="say">吸了一百，右边</div><div class="arrow">→</div><div class="res">100ml 右</div></div>
+        <div class="row"><div class="say">两边，十五分钟</div><div class="arrow">→</div><div class="res">双侧15分钟</div></div>
+        <div class="tip">这句<b>不用</b>带“悦悦/宝宝”；带了就按<b>亲喂</b>记。棒奶 / 邦奶 / 西奶 同音都认。</div>
+      </div>
+
+    </div>
+
+    <div class="col">
+
+      <div class="card" style="border-color:#CFE0DA;">
+        <h2><span class="ic">🕘</span>补记过去<small>→ 直接说时间</small></h2>
+        <div class="row"><div class="say">下午4点55分喂了15分钟奶，喂的左侧</div></div>
+        <div class="row"><div class="say">昨天晚上9点喂奶150毫升</div></div>
+        <div class="row"><div class="say">前天下午3点拉了臭臭</div></div>
+        <div class="row"><div class="say">二十分钟前喂了60毫升</div><div class="arrow">→</div><div class="res">往前20分钟</div></div>
+        <div class="row"><div class="say">半小时前 / 一个半小时前</div><div class="arrow">→</div><div class="res">往前30 / 90分钟</div></div>
+        <div class="warn">只说时间不说“昨天”，<b>还没到那个点就算成昨天</b>。早上9点说“下午3点喂了奶”，记的是昨天15:00。</div>
+      </div>
+
+      <div class="card qlist">
+        <h2><span class="ic">💬</span>问，她会答<small>→ 实时查飞书</small></h2>
+        <div class="row"><div class="say">今天喂了几次</div><div class="res">次数+总量+最近一次</div></div>
+        <div class="row"><div class="say">上次喂奶是什么时候</div><div class="res">详情+距今多久</div></div>
+        <div class="row"><div class="say">上次体温 · 最新体重</div><div class="res">最近数值</div></div>
+        <div class="row"><div class="say">今天尿了几次 · 便便几次</div><div class="res">今天次数</div></div>
+        <div class="row"><div class="say">今天睡了几次</div><div class="res">次数+总时长</div></div>
+        <div class="row"><div class="say">今天总共吸了多少奶</div><div class="res">泵奶次数+总量+最近一次</div></div>
+        <div class="row"><div class="say">上次泵了多少奶</div><div class="res">时间+毫升+侧别+距今</div></div>
+      </div>
+
+      <div class="card" style="border-color:#F1D6D2;">
+        <h2><span class="ic">🚫</span>别这样说<small>→ 会记错</small></h2>
+        <div class="row"><div class="say"><b style="color:#B03A32;">✗ 今天喂奶多少</b> —— 是问句，不记录</div></div>
+        <div class="row"><div class="say"><b style="color:#B03A32;">✗ 明天3点喂奶</b> —— 会算成今天</div></div>
+        <div class="row"><div class="say"><b style="color:#B03A32;">✗ 喂了一半剩30</b> —— 改说喝了多少</div></div>
+        <div class="tip">句子里带“提醒 / 闹钟 / 叫我 / 定时”会被当成提醒，不落数据。叫“月月 / 玥玥 / 越越”都认成悦悦。</div>
+      </div>
+
+      <div class="card" style="border-color:#D9DEEF;">
+        <h2><span class="ic">🔔</span>提醒规则</h2>
+        <div class="row"><div class="say">8:00–20:00 之间，距上次喂奶 ≥ 180 分钟才提醒</div></div>
+        <div class="row"><div class="say">两次提醒至少隔 60 分钟</div></div>
+        <div class="row"><div class="say">22:30–07:30 勿扰，不会响</div></div>
+        <div class="row"><div class="say">写飞书失败，静默重试 2 次，仍失败才播报</div></div>
+        <div class="tip">飞书是唯一真相：<b>改数据直接去飞书改</b>，提醒和问答都跟着飞书走，最长约 1 分钟同步。</div>
+      </div>
+
+    </div>
+  </div>
+
+
+</main>
+</body>
+</html>
