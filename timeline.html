@@ -39,6 +39,7 @@
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 16px; }
   h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: .2px; }
   .sub { font-size: 12px; color: var(--muted); }
+
   .legend { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 8px 0 2px; }
   .chip {
     appearance: none; font-family: inherit; cursor: pointer;
@@ -63,13 +64,14 @@
     border-radius: 9px; padding: 6px 12px; font-size: 12px; cursor: pointer; font-family: inherit;
   }
   .btn:active { background: #f2f4f2; }
+  .zbtn { padding: 6px 9px; min-width: 30px; }
   .status { font-size: 12px; color: var(--muted); }
   .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eaf5ee; color: #2c6b47; }
   .summary { font-size: 12.5px; color: #55625a; margin: 2px 0 8px; }
   .summary b { font-weight: 600; color: #26302b; }
 
-  .wrap { position: relative; width: 100%; }
-  canvas { display: block; width: 100%; border-radius: 10px; touch-action: pan-y; }
+  .wrap { position: relative; width: 100%; overflow: hidden; touch-action: none; }
+  canvas { display: block; width: 100%; border-radius: 10px; touch-action: none; }
   #tip {
     position: absolute; pointer-events: none; opacity: 0; transform: translate(-50%, -120%);
     background: rgba(32, 40, 36, .92); color: #fff; font-size: 12px; line-height: 1.45;
@@ -100,7 +102,11 @@
       <button data-days="30">30 天</button>
     </div>
     <button class="btn" id="refresh">手动刷新</button>
+    <button class="btn zbtn" id="zout" title="缩小">−</button>
+    <button class="btn zbtn" id="zin" title="放大">＋</button>
+    <button class="btn zbtn" id="zreset" title="复位">复位</button>
     <span class="status" id="status">加载中…</span>
+    <span class="pill" id="zoompill" hidden></span>
     <span class="pill" id="openpill" hidden></span>
   </div>
 
@@ -113,7 +119,7 @@
   <div class="legend" id="legend"></div>
   <p class="err" id="err" hidden></p>
 </div>
-<footer>数据来自飞书 Base · 每 2 分钟自动刷新</footer>
+<footer>数据来自飞书 Base · 每 2 分钟自动刷新 · 双指缩放 / 拖动平移 / 双击复位</footer>
 
 <script>
 const DAY_MS = 86400000;
@@ -130,24 +136,27 @@ const COLORS = {
   '体温': '#cf9f3c',
 };
 const SERIES = [
-  { kinds: ['睡眠'], key: 'sleep', name: '睡眠', shape: 'band' },
-  { kinds: ['喂奶'], key: 'feed', name: '喂奶', shape: 'band' },
-  { kinds: ['便便'], key: 'poop', name: '便便', shape: 'dot' },
-  { kinds: ['尿尿'], key: 'pee', name: '尿尿', shape: 'dot' },
-  { kinds: ['泵奶'], key: 'pump', name: '泵奶', shape: 'dot' },
-  { kinds: ['辅食', '喝水'], key: 'other', name: '辅食/喝水', shape: 'dot' },
-  { kinds: ['吐奶'], key: 'spit', name: '吐奶', shape: 'dot' },
+  { kinds: ['睡眠'], name: '睡眠' },
+  { kinds: ['喂奶'], name: '喂奶' },
+  { kinds: ['便便'], name: '便便' },
+  { kinds: ['尿尿'], name: '尿尿' },
+  { kinds: ['泵奶'], name: '泵奶' },
+  { kinds: ['辅食', '喝水'], name: '辅食/喝水' },
+  { kinds: ['吐奶'], name: '吐奶' },
 ];
-const hidden = new Set();   // 被点掉的图例（存的 kind）
-const NO_PLOT = new Set(['体重', '身高', '体温']);  // 生长指标不进时间轴
+const hidden = new Set();
+const NO_PLOT = new Set(['体重', '身高', '体温']);
 const AUTO_MS = 120000;
+const ZMIN = 1, ZMAX = 6;
 
 const c = document.getElementById('c');
 const ctx = c.getContext('2d');
+const wrap = c.parentElement;
 const tip = document.getElementById('tip');
 const statusEl = document.getElementById('status');
 const summaryEl = document.getElementById('summary');
 const openPill = document.getElementById('openpill');
+const zoomPill = document.getElementById('zoompill');
 const errEl = document.getElementById('err');
 
 let days = window.innerWidth < 640 ? 7 : 30;
@@ -155,15 +164,18 @@ let payload = null;
 let hits = [];
 let rects = [];
 let loading = false;
+const view = { z: 1, fx: .5, fy: .5 };
+let geo = { L: 46, R: 14, T: 8, B: 26, W: 0, H: 0, pw: 0, ph: 0,
+            n: 0, dSpan: 0, d0i: 0, hSpan: 0, h0: 0, pxd: 0, pxh: 0 };
 
 function pad(n) { return String(n).padStart(2, '0'); }
 function hhmm(d) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
 function md(d) { return pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-
+function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
 function parse(s) { return s ? new Date(s) : null; }
 
 async function load(manual) {
-  document.getElementById("range").textContent = "近 " + days + " 天";
+  document.getElementById('range').textContent = '近 ' + days + ' 天';
   if (loading) return;
   loading = true;
   statusEl.textContent = manual ? '刷新中…' : '加载中…';
@@ -184,12 +196,16 @@ async function load(manual) {
 }
 
 function layout() {
-  const W = c.parentElement.clientWidth;
+  const W = wrap.clientWidth;
   const H = Math.max(430, Math.min(760, Math.round(W * (days <= 7 ? 0.95 : 0.72))));
   const dpr = window.devicePixelRatio || 1;
-  c.style.height = H + 'px';
-  c.width = Math.round(W * dpr);
-  c.height = Math.round(H * dpr);
+  const key = W + 'x' + H + '@' + dpr;
+  if (c.dataset.key !== key) {
+    c.dataset.key = key;
+    c.style.height = H + 'px';
+    c.width = Math.round(W * dpr);
+    c.height = Math.round(H * dpr);
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return { W, H };
 }
@@ -200,89 +216,82 @@ function draw() {
   const L = 46, R = 14, T = 8, B = 26;
   const pw = W - L - R, ph = H - T - B;
   const n = payload.days;
-  const gap = 0;                     // 色块铺满整格，天与天之间不留缝
-  const colW = pw / n;
-  const innerW = colW;
+
+  const dSpan = Math.min(n, Math.max(1, n / view.z));
+  const hSpan = Math.min(24, Math.max(1, 24 / view.z));
+  const d0i = clamp(view.fx * n - dSpan / 2, 0, n - dSpan);
+  const h0 = clamp(view.fy * 24 - hSpan / 2, 0, 24 - hSpan);
+  const pxd = pw / dSpan, pxh = ph / hSpan;
+  geo = { L, R, T, B, W, H, pw, ph, n, dSpan, d0i, hSpan, h0, pxd, pxh };
   hits = [];
   rects = [];
+
+  const xOf = i => L + (i - d0i) * pxd;
+  const yOf = h => T + (h - h0) * pxh;
+  const d0 = new Date(payload.from + 'T00:00:00');
+  const dayLabel = i => { const d = new Date(d0.getTime() + i * DAY_MS); return md(d); };
 
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, W, H);
 
-  const d0 = new Date(payload.from + 'T00:00:00');
-  const dayLabel = i => { const d = new Date(d0.getTime() + i * DAY_MS); return md(d); };
-  const yOf = hf => T + (hf / 24) * ph;
-  const xOf = i => L + i * colW;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(L, T, pw, ph);
+  ctx.clip();
 
-
-  // 夜间 22:00–07:00：几乎看不见的灰，边缘渐隐，不留硬边
+  // 夜间 22:00–07:00：几乎看不见的灰，边缘渐隐
   const nightTint = (yTop, yBot, fadeTop, fadeBot) => {
     const g = ctx.createLinearGradient(0, yTop, 0, yBot);
-    const a = 0.018, k = 0.16;
-    g.addColorStop(0, `rgba(38, 48, 43, ${fadeTop ? 0 : a})`);
-    if (fadeTop) g.addColorStop(k, `rgba(38, 48, 43, ${a})`);
-    if (fadeBot) g.addColorStop(1 - k, `rgba(38, 48, 43, ${a})`);
-    g.addColorStop(1, `rgba(38, 48, 43, ${fadeBot ? 0 : a})`);
+    const a = 0.028, k = 0.16;
+    g.addColorStop(0, 'rgba(38, 48, 43, ' + (fadeTop ? 0 : a) + ')');
+    if (fadeTop) g.addColorStop(k, 'rgba(38, 48, 43, ' + a + ')');
+    if (fadeBot) g.addColorStop(1 - k, 'rgba(38, 48, 43, ' + a + ')');
+    g.addColorStop(1, 'rgba(38, 48, 43, ' + (fadeBot ? 0 : a) + ')');
     ctx.fillStyle = g;
     ctx.fillRect(L, yTop, pw, yBot - yTop);
   };
-  nightTint(yOf(0), yOf(7), false, true);
-  nightTint(yOf(22), yOf(24), true, false);
+  if (h0 < 7) nightTint(yOf(0), Math.min(yOf(7), T + ph), false, false);
+  if (h0 + hSpan > 22) nightTint(yOf(22), yOf(24), true, false);
 
-  // 30 分钟细格：一格 = 一列（一天）× 半小时
-  ctx.strokeStyle = '#f4f6f5';
-  ctx.lineWidth = 1;
-  for (let k = 1; k < 48; k++) {
-    const y = Math.round(yOf(k / 2)) + 0.5;
+  // 半小时细格（放大了才画）
+  if (pxh >= 14) {
+    ctx.strokeStyle = '#f6f8f7';
+    ctx.lineWidth = 1;
+    const k0 = Math.floor(h0 * 2), k1 = Math.ceil((h0 + hSpan) * 2);
+    for (let k = k0; k <= k1; k++) {
+      const y = Math.round(yOf(k / 2)) + .5;
+      ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke();
+    }
+  }
+
+  // 整点网格
+  ctx.strokeStyle = '#edf0ef';
+  const hStep = (() => {
+    for (const s of [1, 2, 3, 4, 6]) if (pxh * s >= 26) return s;
+    return 8;
+  })();
+  for (let h = Math.ceil(h0); h <= h0 + hSpan; h += hStep) {
+    const y = Math.round(yOf(h)) + .5;
     ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke();
   }
 
-  // 小时网格 + 左侧刻度
-  ctx.strokeStyle = '#eceff0';
-  ctx.lineWidth = 1;
-  ctx.font = '10px -apple-system, "PingFang SC", sans-serif';
-  ctx.fillStyle = '#8b968f';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  for (let h = 0; h <= 24; h += (ph > 360 ? 2 : 3)) {
-    const y = yOf(h) + 0.5;
-    ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke();
-    if (h < 24) ctx.fillText(pad(h) + ':00', L - 6, y);
-  }
-  // 每天分割线
-  ctx.strokeStyle = '#f2f4f3';
-  for (let i = 0; i <= n; i++) {
-    const x = Math.round(xOf(i)) + 0.5;
+  // 每天的分列线
+  ctx.strokeStyle = '#f1f4f2';
+  const i0 = Math.max(0, Math.floor(d0i)), i1 = Math.min(n, Math.ceil(d0i + dSpan));
+  for (let i = i0; i <= i1; i++) {
+    const x = Math.round(xOf(i)) + .5;
     ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke();
   }
 
-  // 日期标签：按可用宽度自动抽稀，避免挤在一起
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  ctx.font = '9.5px -apple-system, "PingFang SC", sans-serif';
-  ctx.fillStyle = '#7d8a83';
-  const step = Math.max(1, Math.ceil(34 / colW));
-  for (let i = 0; i < n; i++) {
-    if (i % step !== 0 && i !== n - 1) continue;
-    ctx.fillText(dayLabel(i), xOf(i) + colW / 2, T + ph + 7);
-  }
-  // 今天那一列描一下
-  ctx.strokeStyle = 'rgba(116, 191, 149, .55)';
-  ctx.lineWidth = 1.5;
-  const xi = xOf(n - 1);
-  ctx.beginPath(); ctx.moveTo(xi + 1, T); ctx.lineTo(xi + 1, T + ph); ctx.stroke();
-
-  // 事件
+  // 色块与点
   const events = payload.events || [];
   const sleepOpen = events.find(e => e.kind === '睡眠' && e.open);
-  const FEED_H = 0.5;                       // 喂奶色块占一格（30 分钟）
+  const FEED_H = 0.5;
 
   function addBlock(i, h1, h2, color, e) {
-    const x = xOf(i);
-    const w = innerW;
-    const y1 = yOf(h1);
-    const y2 = yOf(Math.min(24, Math.max(h2, h1 + 0.05)));
+    const x = xOf(i), w = pxd;
+    const y1 = yOf(h1), y2 = yOf(Math.min(24, Math.max(h2, h1 + 0.02)));
     const hh = Math.max(2, y2 - y1);
     ctx.fillStyle = color;
     ctx.fillRect(x, y1, w, hh);
@@ -326,11 +335,10 @@ function draw() {
     }
   }
 
-  // 散点画在色块上面：尿尿 / 便便 / 泵奶 / 辅食 / 喝水
   for (const d of dots) {
-    const cx = xOf(d.idx) + colW / 2;
+    const cx = xOf(d.idx) + pxd / 2;
     const cy = yOf(d.hf);
-    const r = Math.min(6.5, Math.max(2.6, colW * 0.18));
+    const r = Math.min(9, Math.max(2.6, pxd * 0.2));
     ctx.globalAlpha = d.e.kind === '尿尿' ? .8 : 1;
     ctx.fillStyle = COLORS[d.e.kind] || '#b9c4bd';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
@@ -341,11 +349,36 @@ function draw() {
     hits.push({ x: cx, y: cy, r: Math.max(6, r + 4), e: d.e });
   }
 
-  if (sleepOpen) {
-    hits.push({ openMarker: true, e: sleepOpen });
+  ctx.restore();
+
+  // 左侧时刻刻度
+  ctx.fillStyle = '#8b968f';
+  ctx.font = '10px -apple-system, "PingFang SC", sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let h = Math.ceil(h0); h <= h0 + hSpan; h += hStep) {
+    if (h < 24) ctx.fillText(pad(h) + ':00', L - 6, yOf(h));
   }
 
-  // 汇总
+  // 底部日期
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.font = '9.5px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillStyle = '#7d8a83';
+  const dStep = Math.max(1, Math.ceil(34 / pxd));
+  for (let i = i0; i < i1; i++) {
+    if (i % dStep !== 0 && i !== n - 1) continue;
+    ctx.fillText(dayLabel(i), xOf(i) + pxd / 2, T + ph + 7);
+  }
+
+  // 今天那列左缘
+  if (n - 1 >= d0i && n - 1 < d0i + dSpan) {
+    ctx.strokeStyle = 'rgba(116, 191, 149, .55)';
+    ctx.lineWidth = 1.5;
+    const x = xOf(n - 1) + 1;
+    ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke();
+  }
+
   const sl = events.filter(e => e.kind === '睡眠' && e.minutes);
   const slMin = sl.reduce((a, e) => a + (e.minutes || 0), 0);
   const cnt = k => events.filter(e => e.kind === k).length;
@@ -355,12 +388,13 @@ function draw() {
     `喂奶 <b>${cnt('喂奶')}</b> 次${ml ? `（${Math.round(ml)} ml）` : ''}，` +
     `便便 <b>${cnt('便便')}</b>，尿尿 <b>${cnt('尿尿')}</b>，泵奶 <b>${cnt('泵奶')}</b>`;
   if (sleepOpen) {
-    const s = parse(sleepOpen.start);
     openPill.hidden = false;
-    openPill.textContent = '正在睡（' + hhmm(s) + ' 开始）';
+    openPill.textContent = '正在睡（' + hhmm(parse(sleepOpen.start)) + ' 开始）';
   } else {
     openPill.hidden = true;
   }
+  zoomPill.hidden = view.z < 1.05;
+  zoomPill.textContent = '×' + view.z.toFixed(1);
 }
 
 function buildLegend() {
@@ -383,14 +417,6 @@ function buildLegend() {
   }
 }
 
-function roundRect(x, y, w, h, r) {
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
-}
-
 function labelOf(e) {
   const s = parse(e.start);
   const t = md(s) + ' ' + hhmm(s);
@@ -404,11 +430,12 @@ function labelOf(e) {
   return parts.join(' ');
 }
 
+function hideTip() { tip.style.opacity = 0; }
+
 function onMove(ev) {
   if (!payload) return;
-  const rect = c.getBoundingClientRect();
-  const mx = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
-  const my = (ev.touches ? ev.touches[0].clientY : ev.clientY) - rect.top;
+  const r = wrap.getBoundingClientRect();
+  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
   let best = null, bd = 1e9;
   for (const h of hits) {
     if (h.openMarker) continue;
@@ -417,9 +444,9 @@ function onMove(ev) {
   }
   if (!best) {
     for (let k = rects.length - 1; k >= 0; k--) {
-      const r = rects[k];
-      if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
-        best = { x: r.x + r.w / 2, y: r.y + Math.min(18, r.h / 2), e: r.e };
+      const rr = rects[k];
+      if (mx >= rr.x && mx <= rr.x + rr.w && my >= rr.y && my <= rr.y + rr.h) {
+        best = { x: rr.x + rr.w / 2, y: rr.y + Math.min(18, rr.h / 2), e: rr.e };
         break;
       }
     }
@@ -430,19 +457,116 @@ function onMove(ev) {
     tip.style.top = best.y + 'px';
     tip.style.opacity = 1;
   } else {
-    tip.style.opacity = 0;
+    hideTip();
   }
 }
 
-c.addEventListener('mousemove', onMove);
-c.addEventListener('mouseleave', () => (tip.style.opacity = 0));
-c.addEventListener('touchstart', onMove, { passive: true });
+// 以某个屏幕点为锚点改视窗
+function zoomTo(clientX, clientY, newZ) {
+  if (!payload) return;
+  const r = wrap.getBoundingClientRect();
+  const mx = clientX - r.left, my = clientY - r.top;
+  const n = payload.days;
+  const dayAt = geo.d0i + (mx - geo.L) / geo.pxd;
+  const hAt = geo.h0 + (my - geo.T) / geo.pxh;
+
+  view.z = clamp(newZ, ZMIN, ZMAX);
+  const dSpan = Math.min(n, Math.max(1, n / view.z));
+  const hSpan = Math.min(24, Math.max(1, 24 / view.z));
+  const d0i = clamp(dayAt - (mx - geo.L) / (geo.pw / dSpan), 0, n - dSpan);
+  const h0 = clamp(hAt - (my - geo.T) / (geo.ph / hSpan), 0, 24 - hSpan);
+  view.fx = (d0i + dSpan / 2) / n;
+  view.fy = (h0 + hSpan / 2) / 24;
+  hideTip();
+  draw();
+}
+
+function resetZoom() {
+  view.z = 1; view.fx = .5; view.fy = .5;
+  hideTip();
+  draw();
+}
+
+// 手势：双指缩放、单指/鼠标拖动、滚轮缩放、双击复位
+const pts = new Map();
+let drag = null, pinchDist = 0, moved = false;
+
+function pinchLen() {
+  const [a, b] = [...pts.values()];
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+wrap.addEventListener('pointerdown', e => {
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 1) {
+    drag = { x: e.clientX, y: e.clientY, d0i: geo.d0i, h0: geo.h0 };
+    moved = false;
+  } else if (pts.size === 2) {
+    drag = null; pinchDist = pinchLen(); hideTip();
+  }
+});
+
+wrap.addEventListener('pointermove', e => {
+  if (!pts.has(e.pointerId)) {
+    if (e.pointerType === 'mouse') onMove(e);
+    return;
+  }
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (pts.size === 1 && drag) {
+    if (!moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) {
+      moved = true; hideTip();
+    }
+    if (moved) {
+      const n = payload ? payload.days : 1;
+      const dSpan = Math.min(n, Math.max(1, n / view.z));
+      const hSpan = Math.min(24, Math.max(1, 24 / view.z));
+      const d0i = clamp(drag.d0i - (e.clientX - drag.x) / geo.pxd, 0, n - dSpan);
+      const h0 = clamp(drag.h0 - (e.clientY - drag.y) / geo.pxh, 0, 24 - hSpan);
+      view.fx = (d0i + dSpan / 2) / n;
+      view.fy = (h0 + hSpan / 2) / 24;
+      draw();
+    }
+  } else if (pts.size >= 2) {
+    const d = pinchLen();
+    if (pinchDist > 0 && d > 0) {
+      const [a, b] = [...pts.values()];
+      zoomTo((a.x + b.x) / 2, (a.y + b.y) / 2, view.z * (d / pinchDist));
+    }
+    pinchDist = d; hideTip();
+  }
+});
+
+const endPt = e => {
+  pts.delete(e.pointerId);
+  drag = null; pinchDist = 0;
+};
+wrap.addEventListener('pointerup', endPt);
+wrap.addEventListener('pointercancel', endPt);
+wrap.addEventListener('pointerleave', e => { if (!pts.size && e.pointerType === 'mouse') hideTip(); });
+
+wrap.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoomTo(e.clientX, e.clientY, view.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
+}, { passive: false });
+
+wrap.addEventListener('dblclick', resetZoom);
+document.getElementById('zin').addEventListener('click', () => {
+  const r = wrap.getBoundingClientRect();
+  zoomTo(r.left + r.width / 2, r.top + r.height / 2, view.z * 1.4);
+});
+document.getElementById('zout').addEventListener('click', () => {
+  const r = wrap.getBoundingClientRect();
+  zoomTo(r.left + r.width / 2, r.top + r.height / 2, view.z / 1.4);
+});
+document.getElementById('zreset').addEventListener('click', resetZoom);
 
 document.getElementById('days').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   days = +b.dataset.days;
   document.querySelectorAll('#days button').forEach(x => x.classList.toggle('on', x === b));
+  resetZoom();
   load(true);
 });
 document.getElementById('refresh').addEventListener('click', () => load(true));
