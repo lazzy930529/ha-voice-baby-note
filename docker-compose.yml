@@ -3,6 +3,7 @@
 # 用法（在仓库根目录）：
 #   cp bridge_config.example.json bridge_config.json   # 填好 app_id / app_secret / 各表 id
 #   mkdir -p ha-config                                 # 首次为空即可，HA 会自己生成
+#   # 已有 HA 配置目录不用拷进仓库：HA_CONFIG_DIR=/path/to/config 指向它即可
 #   docker compose up -d
 #
 # 两个服务都用 host 网络：HA 需要靠 mDNS/组播发现小爱音箱和局域网设备，
@@ -17,7 +18,7 @@ services:
     environment:
       TZ: ${TZ:-Asia/Shanghai}
     volumes:
-      - ./ha-config:/config
+      - ${HA_CONFIG_DIR:-./ha-config}:/config
       - /etc/localtime:/etc/localtime:ro
 
   bridge:

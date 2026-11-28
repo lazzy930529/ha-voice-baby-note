@@ -1,0 +1,27 @@
+# macOS 专用编排：只跑 Home Assistant，桥继续用 launchd 原生进程。
+#
+# 为什么 mac 上不用主 compose：
+# - macOS 的 Docker Desktop 不支持 Linux 那种 host 网络语义，组播/局域网发现会失效；
+# - 桥跑在宿主机（launchd）反而更简单：它要访问 127.0.0.1:8123，HA 只要把 8123 发布出来就行；
+# - 也避免和已经在跑的桥抢 8735 端口。
+#
+# 用法：
+#   docker stop ha-baby && docker rm ha-baby           # 停掉旧的手工容器
+#   HA_CONFIG_DIR=/Users/lwpc/ha-baby-test/config docker compose -f docker-compose.mac.yml up -d
+#   curl -s http://127.0.0.1:8735/health               # 桥还是 launchd 那个
+#
+# 想换回原来的手工容器：docker compose -f docker-compose.mac.yml down，再 docker run 原命令。
+
+services:
+  homeassistant:
+    image: ${HA_IMAGE:-ghcr.io/home-assistant/home-assistant:stable}
+    container_name: ha-baby
+    network_mode: bridge
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "8123:8123"
+    volumes:
+      - ${HA_CONFIG_DIR:-./ha-config}:/config
+      - /etc/localtime:/etc/localtime:ro

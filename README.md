@@ -157,6 +157,7 @@ HA 解析后经本地桥写进飞书多维表格，写一条：
 | **换台电脑开发** | `git clone` 就行，代码不依赖本机路径；桥的配置按 `--config` / 环境变量 / 同目录顺序查找 |
 | **搬到家用服务器（推荐）** | Ubuntu/Debian 装 Docker → `cp bridge_config.example.json bridge_config.json` 填好 → `docker compose up -d` |
 | **裸机跑** | Linux：`bash scripts/install-systemd.sh`；macOS：`bash scripts/install-launchd.sh` |
+| **在这台 Mac 上跑 compose** | `docker compose -f docker-compose.mac.yml up -d`（只跑 HA，桥用 launchd；mac 没有 host 网络） |
 
 一条命令起全部（HA + 桥）：
 
