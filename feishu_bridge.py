@@ -1,0 +1,491 @@
+"""飞书桥：HA 与飞书多维表格之间的实时读写代理。
+
+职责
+- 写：/record  → 去重（类型+分钟+关键值）→ 写 Base → 失败重试 2 次 → 仍失败通知 HA 播报
+- 读：/ask     → 按问题类型查 Base → 生成回答 → 通知 HA 播报
+- 回流：每 120 秒把 Base 里最新的喂奶/体温/体重/身高推回 HA 基准
+- token 自己缓存，提前刷新
+
+配置：/Users/lwpc/ha-baby-test/bridge_config.json
+日志：/Users/lwpc/ha-baby-note/.feishu_bridge.log
+"""
+import datetime as dt
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+CFG = json.load(open('/Users/lwpc/ha-baby-test/bridge_config.json'))
+APP_ID, APP_SECRET = CFG['app_id'], CFG['app_secret']
+BASE_TOKEN, TABLE_ID = CFG['base_token'], CFG['table_id']
+HA = CFG['ha_base']            # http://localhost:8123
+PORT = int(CFG.get('port', 8735))
+
+# 分表：类型 → 表名；表名 → table_id
+TABLE_IDS = CFG.get('tables') or {'喂养': TABLE_ID}
+KIND_TABLE = {'喂奶': '喂养', '吐奶': '喂养', '辅食': '喂养', '喝水': '喂养', '其他': '喂养', '泵奶': '泵奶',
+              '尿尿': '排泄', '便便': '排泄',
+              '睡眠': '睡眠', '醒来': '睡眠',
+              '体温': '生长', '体重': '生长', '身高': '生长'}
+# 每张表实际有哪些可写字段（写之前必须过滤，否则跨表字段会报错）
+TABLE_FIELDS = {
+    '喂养': ['记录时间', '类型', '奶量(ml)', '时长(分钟)', '侧别', '水量(ml)', '原话', '来源'],
+    '排泄': ['记录时间', '类型', '原话', '来源'],
+    '睡眠': ['记录时间', '类型', '时长(分钟)', '原话', '来源'],
+    '生长': ['记录时间', '类型', '体温(℃)', '体重(kg)', '身高(cm)', '原话', '来源'],
+    '泵奶': ['记录时间', '毫升(ml)', '侧别', '时长(分钟)', '原话', '来源'],
+}
+
+_tok = {'v': None, 'at': 0}
+_cache = {'rows': [], 'at': 0}
+_lock = threading.Lock()
+
+
+def _req(url, data=None, headers=None, timeout=10):
+    body = json.dumps(data).encode() if data is not None else None
+    req = urllib.request.Request(url, data=body,
+                                 headers={'Content-Type': 'application/json', **(headers or {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def token():
+    with _lock:
+        if _tok['v'] and time.time() - _tok['at'] < 6000:
+            return _tok['v']
+        r = _req('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',
+                 {'app_id': APP_ID, 'app_secret': APP_SECRET})
+        if r.get('code') != 0:
+            raise RuntimeError(f"取 token 失败: {r}")
+        _tok['v'], _tok['at'] = r['tenant_access_token'], time.time()
+        return _tok['v']
+
+
+def api(method, path, data=None, timeout=12):
+    return _req(f'https://open.feishu.cn/open-apis{path}', data,
+                {'Authorization': f'Bearer {token()}'}, timeout=timeout)
+
+
+def ha_webhook(hook, payload):
+    try:
+        body = json.dumps(payload).encode()
+        req = urllib.request.Request(f'{HA}/api/webhook/{hook}', data=body,
+                                     headers={'Content-Type': 'application/json'})
+        urllib.request.urlopen(req, timeout=5).read()   # HA 回 200 空体，不解析
+    except Exception as e:
+        print('HA webhook 失败', hook, e, flush=True)
+
+
+def to_dt(v):
+    if not v:
+        return None
+    if isinstance(v, (int, float)):
+        return dt.datetime.fromtimestamp(v / 1000)
+    return dt.datetime.fromisoformat(str(v).replace('/', '-')[:16])
+
+
+def to_ms(v):
+    """把 'YYYY-MM-DD HH:MM' 或 datetime 转成飞书日期字段需要的毫秒整数。"""
+    d = to_dt(v)
+    return int(d.timestamp() * 1000) if d else None
+
+
+FIELDS = ['记录时间', '类型', '奶量(ml)', '毫升(ml)', '时长(分钟)', '侧别', '水量(ml)',
+          '体温(℃)', '体重(kg)', '身高(cm)', '原话']
+
+
+def _read_table(name, tid):
+    """读一张表；空表的 items 可能是 null，必须兜住。读失败不拖垮其他表。"""
+    items = []
+    for attempt in range(3):
+        try:
+            r = api('GET', f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records?page_size=200',
+                    timeout=25)
+            if r.get('code') != 0:
+                print(f'读表失败 {name} {r}', flush=True)
+                return []
+            items = (r.get('data') or {}).get('items') or []
+            break
+        except Exception as e:
+            print(f'读表异常 {name} 第{attempt + 1}次 {e}', flush=True)
+            time.sleep(2 + attempt * 2)
+    out = []
+    for it in items:
+        f = it.get('fields', {})
+        item = {'record_id': it['record_id'], '表': name}
+        for k in FIELDS:
+            v = f.get(k)
+            if isinstance(v, list) and v:
+                v = v[0] if isinstance(v[0], str) else (v[0].get('text') or v[0].get('name'))
+            if k in ('奶量(ml)', '水量(ml)', '时长(分钟)', '体温(℃)', '体重(kg)', '身高(cm)') and v not in (None, ''):
+                try:
+                    v = float(v)
+                except Exception:
+                    v = None
+            item[k] = v
+        out.append(item)
+    return out
+
+
+_tcache = {}          # 每张表独立缓存：{表名: {'rows': [...], 'at': ts}}
+# 飞书单请求 3~11 秒浮动，所以不在请求路径上读网络：后台线程并行刷新，读写都只碰缓存。
+CACHE_TTL = 300
+
+
+def _store(name, rs):
+    _tcache[name] = {'rows': rs, 'at': time.time()}
+
+
+def _refresh_one(name):
+    """单表刷新失败（网络抖动）不覆盖旧缓存，也不拖垮其他表。"""
+    try:
+        _store(name, _read_table(name, TABLE_IDS[name]))
+    except Exception as e:
+        print('刷新失败', name, str(e)[:80], flush=True)
+
+
+def refresh_all():
+    """后台刷新，两路并发 + 错峰，避免四路一起把 TLS 挤到超时。"""
+    q = list(TABLE_IDS)
+
+    def worker(i):
+        time.sleep(i * 0.4)
+        while True:
+            with q_lock:
+                if not q:
+                    return
+                name = q.pop()
+            _refresh_one(name)
+
+    q_lock = threading.Lock()
+    ths = [threading.Thread(target=worker, args=(i,)) for i in range(2)]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join()
+
+
+def _table_rows(name, force=False, network=True):
+    c = _tcache.get(name)
+    if c and not force:
+        return c['rows']            # 有缓存就用，过期也先用，等后台刷新
+    if not network:
+        return []                   # 语音请求路径上绝不读网络
+    rs = _read_table(name, TABLE_IDS[name])
+    _store(name, rs)
+    return rs
+
+
+def rows(force=False, network=False):
+    out = []
+    for name in TABLE_IDS:
+        out.extend(_table_rows(name, force, network))
+    return out
+
+
+def key(item):
+    return (item.get('类型'), to_dt(item.get('记录时间')) and
+            to_dt(item['记录时间']).strftime('%Y-%m-%d %H:%M'),
+            item.get('奶量(ml)') or 0, item.get('毫升(ml)') or 0, item.get('体温(℃)') or 0,
+            item.get('体重(kg)') or 0, item.get('身高(cm)') or 0,
+            item.get('时长(分钟)') or 0, item.get('侧别') or '',
+            (item.get('原话') or '').strip())
+
+
+def create(payload):
+    kind = payload.get('kind')
+    when = payload.get('time')
+    tname = KIND_TABLE.get(kind, '喂养')
+    tid = TABLE_IDS.get(tname)
+    if not tid:
+        return {'ok': False, 'error': f'没有「{tname}」这张表'}
+    when_norm = str(when or '')[:16]          # 去重键用「到分钟」
+    f = {'记录时间': to_ms(when), '类型': kind, '原话': payload.get('raw', ''), '来源': '小爱'}
+    if payload.get('amt'):
+        amt_field = '水量(ml)' if kind == '喝水' else ('毫升(ml)' if kind == '泵奶' else '奶量(ml)')
+        f[amt_field] = float(payload['amt'])
+    if payload.get('value') is not None:
+        if kind == '体温':
+            f['体温(℃)'] = float(payload['value'])
+        elif kind == '体重':
+            f['体重(kg)'] = float(payload['value'])
+        elif kind == '身高':
+            f['身高(cm)'] = float(payload['value'])
+    if payload.get('minutes'):
+        f['时长(分钟)'] = int(payload['minutes'])
+    if payload.get('side'):
+        f['侧别'] = payload['side']
+
+    allowed = set(TABLE_FIELDS.get(tname, []))
+    f = {k: v for k, v in f.items() if k in allowed and v not in (None, '', [])}
+
+    # 去重：类型 + 分钟 + 关键数值
+    new_key = (kind, when_norm, f.get('奶量(ml)') or 0, f.get('毫升(ml)') or 0, f.get('体温(℃)') or 0,
+               f.get('体重(kg)') or 0, f.get('身高(cm)') or 0, f.get('时长(分钟)') or 0,
+               f.get('侧别') or '', (f.get('原话') or '').strip())
+    for it in _table_rows(tname):
+        if key(it) == new_key:
+            return {'ok': True, 'dedup': True, 'record_id': it['record_id']}
+
+    last_err = None
+    for attempt in range(3):          # 首次 + 重试 2 次
+        try:
+            r = api('POST', f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records',
+                    {'fields': f})
+            if r.get('code') == 0:
+                # 写成功后直接把这条塞进本地缓存，不再为刷新回读网络
+                rec = (r.get('data') or {}).get('record') or {}
+                item = {'record_id': rec.get('record_id'), '表': tname}
+                for k in FIELDS:
+                    item[k] = f.get(k)
+                _tcache.setdefault(tname, {'rows': [], 'at': time.time()})['rows'].append(item)
+                ha_webhook('baby_feishu_record', {'type': kind, 'time': when})
+                return {'ok': True, 'record_id': rec.get('record_id'),
+                        'table': tname, 'attempt': attempt}
+            last_err = r
+        except Exception as e:
+            last_err = str(e)
+        time.sleep(0.6 * (attempt + 1))
+    ha_webhook('baby_warn', {'text': f'这次没记上：{kind} {when}。请再说一遍。'})
+    return {'ok': False, 'error': str(last_err)[:200]}
+
+
+def answer(text):
+    rs = rows()
+    text = text or ''
+    if not _tcache:
+        return '飞书数据还在同步，稍等一下再问一次。'
+    now = dt.datetime.now()
+    feeds = [x for x in rs if x.get('类型') == '喂奶' and to_dt(x.get('记录时间'))]
+    feeds.sort(key=lambda x: to_dt(x['记录时间']))
+    today = [x for x in feeds if to_dt(x['记录时间']).date() == now.date()]
+    yest = [x for x in feeds if to_dt(x['记录时间']).date() == now.date() - dt.timedelta(days=1)]
+
+    def fmt(x):
+        t = to_dt(x['记录时间'])
+        parts = [f"{t.hour}点{t.minute:02d}分"] if t.minute else [f"{t.hour}点"]
+        if x.get('奶量(ml)'):
+            parts.append(f"{int(x['奶量(ml)'])}毫升")
+        if x.get('时长(分钟)'):
+            parts.append(f"{int(x['时长(分钟)'])}分钟")
+        if x.get('侧别'):
+            parts.append(x['侧别'] if str(x['侧别']).endswith('侧') else f"{x['侧别']}侧")
+        return '，'.join(parts)
+
+    subj = '喂奶'
+    baby_words = ('宝宝', '悦悦', '宝贝', '闺女', '女儿', '孩子', '娃')
+    if (('泵' in text) or ('吸奶' in text) or ('吸了' in text) or ('挤奶' in text) or ('挤了' in text)
+            or ('打奶' in text) or ('吸的' in text)) and not any(w in text for w in baby_words):
+        subj = '泵奶'
+    elif '辅食' in text or '米糊' in text or '果泥' in text or '粥' in text:
+        subj = '辅食'
+    elif '喝水' in text or '喂水' in text:
+        subj = '喝水'
+    elif '尿' in text:
+        subj = '尿尿'
+    elif '便' in text or '臭臭' in text or '拉' in text:
+        subj = '便便'
+    elif '吐' in text:
+        subj = '吐奶'
+    elif '睡' in text:
+        subj = '睡眠'
+    elif '体温' in text or '发烧' in text:
+        subj = '体温'
+    elif '体重' in text or '多重' in text or '公斤' in text or '斤' in text:
+        subj = '体重'
+    elif '身高' in text or '多高' in text or '厘米' in text:
+        subj = '身高'
+
+    if subj == '喂奶' and ('多久' in text or '间隔' in text):
+        if not feeds:
+            return '还没有喂奶记录。'
+        gap = now - to_dt(feeds[-1]['记录时间'])
+        return f"距上次喂奶已经{gap.seconds // 3600}小时{gap.seconds % 3600 // 60}分钟。"
+
+    if subj == '泵奶':
+        pumps = [x for x in rs if (x.get('表') == '泵奶' or x.get('毫升(ml)')) and to_dt(x.get('记录时间'))]
+        pumps.sort(key=lambda x: to_dt(x['记录时间']))
+
+        def fmtp(x):
+            t = to_dt(x['记录时间'])
+            parts = [f"{t.hour}点{t.minute:02d}分"]
+            if x.get('毫升(ml)'):
+                parts.append(f"{int(x['毫升(ml)'])}毫升")
+            if x.get('侧别'):
+                parts.append(x['侧别'] if str(x['侧别']).endswith('侧') else f"{x['侧别']}侧")
+            if x.get('时长(分钟)'):
+                parts.append(f"{int(x['时长(分钟)'])}分钟")
+            return '，'.join(parts)
+
+        if not pumps:
+            return '还没有泵奶记录。'
+        if '昨天' in text:
+            items = [x for x in pumps if to_dt(x['记录时间']).date() == now.date() - dt.timedelta(days=1)]
+            if not items:
+                return '昨天没有泵奶记录。'
+            ml = sum(int(x.get('毫升(ml)') or 0) for x in items)
+            return f"昨天泵奶{len(items)}次" + (f"，共{ml}毫升。" if ml else '。')
+        if ('今天' in text) or ('总共' in text) or ('一共' in text) or ('合计' in text):
+            items = [x for x in pumps if to_dt(x['记录时间']).date() == now.date()]
+            if not items:
+                return '今天还没有泵奶记录。'
+            ml = sum(int(x.get('毫升(ml)') or 0) for x in items)
+            t = to_dt(items[-1]['记录时间'])
+            tail = f"{t.hour}点{t.minute:02d}分"
+            if items[-1].get('侧别'):
+                tail += items[-1]['侧别'] if str(items[-1]['侧别']).endswith('侧') else f"{items[-1]['侧别']}侧"
+            return (f"今天泵奶{len(items)}次" + (f"，共{ml}毫升" if ml else '')
+                    + f"。最近一次是{tail}。")
+        last = pumps[-1]
+        gap = now - to_dt(last['记录时间'])
+        mins = gap.seconds // 60
+        when = '就是刚刚' if mins < 10 else (
+            f"距今{mins // 60}小时{mins % 60}分钟" if mins >= 60 else f"距今{mins}分钟")
+        return f"上次泵奶是{to_dt(last['记录时间']):%m月%d日}{fmtp(last)}，{when}。"
+
+    if subj == '体温':
+        rows_ = [x for x in rs if x.get('类型') == '体温' and x.get('体温(℃)')]
+        if not rows_:
+            return '还没有体温记录。'
+        rows_.sort(key=lambda x: to_dt(x['记录时间' ]))
+        x = rows_[-1]
+        return f"上次体温是{x['体温(℃)']}度，{to_dt(x['记录时间']):%m月%d日%H点%M分}。"
+
+    if subj == '体重':
+        rows_ = [x for x in rs if x.get('类型') == '体重' and x.get('体重(kg)')]
+        if not rows_:
+            return '还没有体重记录。'
+        rows_.sort(key=lambda x: to_dt(x['记录时间']))
+        return f"最新体重是{rows_[-1]['体重(kg)']}公斤。"
+
+    if subj == '身高':
+        rows_ = [x for x in rs if x.get('类型') == '身高' and x.get('身高(cm)')]
+        if not rows_:
+            return '还没有身高记录。'
+        rows_.sort(key=lambda x: to_dt(x['记录时间']))
+        return f"最新身高是{rows_[-1]['身高(cm)']}厘米。"
+
+    if subj in ('尿尿', '便便', '吐奶', '睡眠', '辅食', '喝水'):
+        day = now.date() - dt.timedelta(days=1) if '昨天' in text else now.date()
+        word = {'尿尿': '尿', '便便': '便便', '吐奶': '吐奶', '睡眠': '睡',
+                '辅食': '吃辅食', '喝水': '喝水'}[subj]
+        items = [x for x in rs if x.get('类型') == subj and to_dt(x.get('记录时间'))
+                 and to_dt(x['记录时间']).date() == day]
+        pre = '昨天' if '昨天' in text else '今天'
+        if subj == '睡眠':
+            mins = sum(int(x.get('时长(分钟)') or 0) for x in items if x.get('类型') == '睡眠')
+            if not items:
+                return f'{pre}还没有睡眠记录。'
+            return f"{pre}记录了{len(items)}次，睡了{mins // 60}小时{mins % 60}分钟。" if mins else f'{pre}有{len(items)}次睡眠记录。'
+        if not items:
+            return f'{pre}还没有{word}的记录。'
+        if subj == '喝水':
+            ml = sum(int(x.get('水量(ml)') or 0) for x in items)
+            return f'{pre}喝水{len(items)}次' + (f'，共{ml}毫升。' if ml else '。')
+        return f'{pre}{word}了{len(items)}次。'
+
+    if '今天' in text:
+        if not today:
+            return '今天还没有喂奶记录。'
+        total = sum(int(x.get('奶量(ml)') or 0) for x in today)
+        return f"今天喂了{len(today)}次" + (f"，共{total}毫升" if total else '') + f"。最近一次是{fmt(today[-1])}。"
+
+    if '昨天' in text:
+        if not yest:
+            return '昨天没有喂奶记录。'
+        total = sum(int(x.get('奶量(ml)') or 0) for x in yest)
+        return f"昨天喂了{len(yest)}次" + (f"，共{total}毫升" if total else '') + '。'
+
+    if not feeds:
+        return '还没有喂奶记录。'
+    gap = now - to_dt(feeds[-1]['记录时间'])
+    return f"上次喂奶是{fmt(feeds[-1])}，距今{gap.seconds // 3600}小时{gap.seconds % 3600 // 60}分钟。"
+
+
+def periodic():
+    """后台并行刷新四张表缓存，再把最新数据推回 HA 基准（提醒和播报都跟飞书）。"""
+    while True:
+        try:
+            refresh_all()
+            rs = rows()
+            feeds = [x for x in rs if x.get('类型') == '喂奶' and to_dt(x.get('记录时间'))]
+            if feeds:
+                last = max(feeds, key=lambda x: to_dt(x['记录时间']))
+                ha_webhook('baby_feishu_record',
+                           {'type': '喂奶',
+                            'time': to_dt(last['记录时间']).strftime('%Y-%m-%d %H:%M'),
+                            'amt': last.get('奶量(ml)') or 0})
+            for kind, fld in (('体温', '体温(℃)'), ('体重', '体重(kg)'), ('身高', '身高(cm)')):
+                vals = [x for x in rs if x.get('类型') == kind and x.get(fld)]
+                if vals:
+                    x = max(vals, key=lambda y: to_dt(y['记录时间']))
+                    ha_webhook('baby_feishu_record',
+                               {'type': kind, 'time': to_dt(x['记录时间']).strftime('%Y-%m-%d %H:%M'),
+                                'value': x[fld]})
+        except Exception as e:
+            print('回流失败', e, flush=True)
+        time.sleep(60)
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, obj, code=200):
+        b = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path.startswith('/health'):
+            try:
+                rs = rows()
+                counts = {n: 0 for n in TABLE_IDS}
+                for x in rs:
+                    counts[x.get('表')] = counts.get(x.get('表'), 0) + 1
+                self._send({'ok': True, 'rows': len(rs), 'tables': counts,
+                            'cached': sorted(_tcache)})
+            except Exception as e:
+                self._send({'ok': False, 'error': str(e)}, 500)
+        else:
+            self._send({'ok': False}, 404)
+
+    def do_POST(self):
+        n = int(self.headers.get('Content-Length', 0))
+        try:
+            body = json.loads(self.rfile.read(n) or b'{}')
+        except Exception:
+            self._send({'ok': False, 'error': 'bad json'}, 400)
+            return
+        try:
+            if self.path.startswith('/record'):
+                self._send(create(body))
+            elif self.path.startswith('/ask'):
+                ans = answer(body.get('text', ''))
+                ha_webhook('baby_answer', {'text': ans})
+                self._send({'ok': True, 'answer': ans})
+            else:
+                self._send({'ok': False}, 404)
+        except Exception as e:
+            self._send({'ok': False, 'error': str(e)[:200]}, 500)
+
+
+def warm():
+    """启动时并行预热四张表的缓存，避免第一句查询/记录撞冷启动。"""
+    try:
+        refresh_all()
+        print('缓存预热完成，共', len(rows()), '条', flush=True)
+    except Exception as e:
+        print('缓存预热失败', e, flush=True)
+
+
+if __name__ == '__main__':
+    threading.Thread(target=warm, daemon=True).start()
+    threading.Thread(target=periodic, daemon=True).start()
+    print(f'飞书桥已启动 :{PORT}', flush=True)
+    ThreadingHTTPServer(('0.0.0.0', PORT), H).serve_forever()
