@@ -236,6 +236,8 @@ def key(item):
 SLEEP_MAX_MIN = 18 * 60        # 单段睡眠上限（分钟），超过多半是忘了说「醒了」
 SLEEP_OPEN_HOURS = 14          # 未闭合超过这么久，视为历史遗留，不再配对/提醒
 SLEEP_REMIND_HOURS = 6         # 未闭合多久开始提醒补说
+SLEEP_REMIND_DAY = (9, 19)     # 只在这些整点之间提醒；20:00–08:59 一律不响
+SLEEP_REMIND_HARD = (8, 19)    # 硬上限：配置怎么写都不许跨进夜里
 _reminded = set()              # 已提醒过的睡眠记录，避免反复播报
 
 
@@ -513,14 +515,25 @@ def answer(text):
     return f"上次喂奶是{fmt(feeds[-1])}，距今{gap.seconds // 3600}小时{gap.seconds % 3600 // 60}分钟。"
 
 
+def _sleep_remind_window():
+    """提醒时段，可用配置 sleep_remind_hours 覆盖（如 "10-18"），但夜里一律不响。"""
+    try:
+        a, b = (int(x) for x in str(CFG.get('sleep_remind_hours', '9-19')).split('-'))
+    except Exception:
+        a, b = SLEEP_REMIND_DAY
+    lo, hi = SLEEP_REMIND_HARD
+    return min(max(a, lo), hi), min(max(b, lo), hi)
+
+
 def sleep_reminder():
-    """未闭合超过 6 小时、且不在深夜，就播一句问一下，让家长补说「醒了」。"""
+    """未闭合超过 6 小时、且在不扰人的时段，才播一句问一下，让家长补说「醒了」。"""
     op = _open_sleep()
     if not op or op['record_id'] in _reminded:
         return
     start = to_dt(op['记录时间'])
     age = (dt.datetime.now() - start).total_seconds() / 3600
-    if SLEEP_REMIND_HOURS <= age <= 12 and 9 <= dt.datetime.now().hour <= 19:
+    lo, hi = _sleep_remind_window()
+    if SLEEP_REMIND_HOURS <= age <= 12 and lo <= dt.datetime.now().hour <= hi:
         _reminded.add(op['record_id'])
         ha_webhook('baby_warn', {'text': f'宝宝从{start:%H点%M分}睡到现在还没说醒，'
                                         '要是醒了跟我说一声，我把时长补上。'})
