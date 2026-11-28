@@ -1,33 +1,90 @@
 # ============================================================
-# 育儿记录 · configuration.yaml 片段
+# 育儿记录 · configuration.yaml（与线上一致的最小集）
 #
-# 用法：把下面内容合并到 /config/configuration.yaml
-# 注意：如果你的 configuration.yaml 已有 input_datetime: 或 template:，
-#       请做增量合并，不要整体覆盖。
+# 用法：合并到 /config/configuration.yaml。
+# 已有同名段落（automation/script/scene/rest_command 等）时做增量合并，不要整体覆盖。
 # ============================================================
 
-# ---------- 1. 记录「上次喂奶时间」的输入实体 ----------
-# 补记功能会先写这个，再由脚本写入清单
+default_config:
+
+# 时区：不设会用 UTC，所有记录时间差 8 小时
+homeassistant:
+  time_zone: Asia/Shanghai
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+# ---------- 唯一事实基准（不用 automation.last_triggered，重启/补记都不漂） ----------
 input_datetime:
-  wei_nai_shi_jian:
-    name: 上次喂奶时间（可补记）
+  last_feed:
+    name: 上次喂奶
     has_date: true
     has_time: true
-    icon: mdi:clock-outline
+  baby_ctx:
+    name: 宝宝指令上下文
+    has_date: true
+    has_time: true
 
-# ---------- 2. 模板传感器 ----------
-template:
-  - sensor:
-      # 直接暴露 input_datetime 的值，方便卡片展示
-      - name: 上次喂奶时间
-        unique_id: wei_nai_shi_jian_sensor
-        icon: mdi:clock-outline
-        state: "{{ states('input_datetime.wei_nai_shi_jian') }}"
+input_number:
+  last_feed_amt:
+    name: 上次奶量
+    min: 0
+    max: 500
+    step: 1
+    unit_of_measurement: ml
+    mode: box
+  last_temp:
+    name: 上次体温
+    min: 30
+    max: 45
+    step: 0.1
+    unit_of_measurement: ℃
+    mode: box
+  last_weight:
+    name: 上次体重
+    min: 0
+    max: 30
+    step: 0.01
+    unit_of_measurement: kg
+    mode: box
+  last_height:
+    name: 上次身高
+    min: 20
+    max: 130
+    step: 0.1
+    unit_of_measurement: cm
+    mode: box
 
-      # 距上次喂奶多少分钟（用于提醒自动化）
-      - name: 距上次喂奶_分
-        unique_id: ju_wei_nai_minutes
-        icon: mdi:timer-sand
-        state: >-
-          {% set t = as_datetime(states('input_datetime.wei_nai_shi_jian')).astimezone() %}
-          {{ ((now() - t).total_seconds() / 60) | int if t is not none else 0 }}
+input_text:
+  conv_buffer:
+    name: 对话缓冲
+    max: 255
+  last_heard:
+    name: 最近听到
+    max: 255
+
+# ---------- 桥的两个入口 ----------
+# HA 在 Docker 里、桥跑在宿主机时用 host.docker.internal；
+# HA 与桥同用 host 网络（Linux 推荐）时改成 127.0.0.1。
+rest_command:
+  baby_feishu_record:
+    url: "http://host.docker.internal:8735/record"
+    method: POST
+    content_type: application/json
+    payload: "{{ payload }}"
+  baby_feishu_ask:
+    url: "http://host.docker.internal:8735/ask"
+    method: POST
+    content_type: application/json
+    payload: "{{ payload }}"
+
+# ---------- 侧边栏「宝宝记录」面板（可选，需要 baby-dashboard.yaml） ----------
+lovelace:
+  dashboards:
+    baby-view:
+      mode: yaml
+      title: 宝宝记录
+      filename: baby-dashboard.yaml
+      show_in_sidebar: true
+      icon: mdi:baby-bottle-outline

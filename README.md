@@ -23,9 +23,9 @@ HA 解析后经本地桥写进飞书多维表格，写一条：
 还可以：
 
 ```
-你：  「补记喂奶 20:30」      → 补一条当天 20:30 的记录（只允许当天）
-你：  「上次什么时候喂的」     → 就近的小爱播报答案
-自动：距上次喂奶超过 3 小时 且 在 7:00–22:00  → 主动播报提醒
+你：  「补记，昨天下午三点喂了 90」 → 补一条昨天的记录，不改「上次喂奶」基准
+你：  「上次什么时候喂的」     → 小爱播报答案（数据取自飞书）
+自动：距上次喂奶超过 3 小时 且 在 8:00–20:00  → 每小时整点检查，主动播报
 ```
 
 **所有记录都在飞书多维表格里**，手机、平板、家庭屏都能看，还能直接改和导出。
@@ -67,9 +67,9 @@ HA 解析后经本地桥写进飞书多维表格，写一条：
 | F1 | 自由说话记录 | 对家庭屏说「宝宝喂奶一百二」「宝宝拉屎了」|
 | F2 | 泵奶记录 | 说「妈妈泵奶一百二，双侧，十五分钟」（侧别/时长可省）|
 | F3 | 固定口令记录 | 对 86 面板说「喂奶」|
-| F4 | 补记（仅当天）| 说「补记喂奶 20:30」或按按钮 |
+| F4 | 补记过去时间 | 说「补记，昨天下午三点喂了 90」|
 | F5 | 问句播报 | 「今天总共吸了多少奶」「上次泵了多少奶」「上次什么时候喂的」 |
-| F6 | 到点提醒 | 超阈值自动播报（7:00–22:00 才响）|
+| F6 | 到点提醒 | 超 180 分钟自动播报（8:00–20:00 才响，每小时最多一次）|
 | F7 | 全部记录可查 | 飞书 Base（手机端也能看、能改、能导出）|
 | F8 | 可视化 | 飞书仪表盘「一周看板」，今日按 0 点切 |
 
@@ -130,17 +130,18 @@ HA 解析后经本地桥写进飞书多维表格，写一条：
    - 添加 Xiaomi Home 集成
    - 验证：存在 sensor.*_conversation 和 notify.*_play_text
 
-2. 建辅助实体
-   - input_datetime.wei_nai_shi_jian（上次喂奶时间）
+2. 建辅助实体（configuration.template.yaml 里已给全）
+   - input_datetime.last_feed / baby_ctx
+   - input_number.last_feed_amt / last_temp / last_weight / last_height
+   - input_text.conv_buffer / last_heard
    - todo.bao_bao_ji_lu（宝宝记录清单，兜底用）
-   - input_datetime.baby_ctx（接续半句上下文）
    - 4 个模板助手（见 ha/helpers.md）
 
 3. 合并 YAML
-   - ha/configuration.template.yaml → configuration.yaml
+   - ha/configuration.template.yaml → configuration.yaml（含 rest_command，桥的两个入口）
    - ha/automations.template.yaml   → automations.yaml
-   - ha/scripts.template.yaml       → scripts.yaml
-   - 替换所有 YOUR_XXX_ID 占位符
+   - 建桥：cp bridge_config.example.json bridge_config.json 并填好，bash scripts/run-local.sh
+   - 替换所有 YOUR_XXX_ID 占位符（实体 id 换成你自己设备那套）
 
 4. 重启 HA，按 docs/实现说明.md 的「验收清单」逐项测试
 ```
@@ -180,7 +181,7 @@ curl -s http://127.0.0.1:8735/health               # {"ok": true, ...}
 | `docs/实现说明.md` | **详细实现说明**：为什么这么设计、链路拆解、踩过的坑 |
 | `ha/configuration.template.yaml` | `input_datetime` + 模板传感器 |
 | `ha/automations.template.yaml` | 9 条自动化（解析、泵奶、计时器、提醒、问答、播报）|
-| `ha/scripts.template.yaml` | 补记脚本 |
+| `ha/helpers.md` | 4 个 UI 模板助手的建法（小爱原话、时间戳、上次喂奶、距上次喂奶） |
 | `ha/helpers.md` | 4 个 UI 模板助手的配置 |
 | `images/architecture.png` | 架构图 |
 | `feishu_bridge.py` | **本地桥**：HA ↔ 飞书 Base，负责写记录、问答播报、数据回流 |
@@ -204,12 +205,12 @@ curl -s http://127.0.0.1:8735/health               # {"ok": true, ...}
 
 | 链路 | 触发 | 关键点 |
 |---|---|---|
-| **1. 说话解析** | 家庭屏对话传感器变化 | 按 `timestamp` 去重 + **主语闸门**（每句须带「悦悦/宝宝」）+ 问句过滤 |
+| **1. 说话解析** | 家庭屏对话传感器变化 | 缓冲拼碎句 + 按 `timestamp` 去重 + **主语闸门**（须带「悦悦/宝宝」）+ 问句过滤 |
 | **2. 泵奶解析** | 「泵奶/吸奶/挤奶」词族 | 走独立分支，**不要求宝宝主语**；与亲喂（含宝宝主语）严格分开 |
 | **3. 接续半句** | 上一句有数据信号 20 秒内 | 用 `input_datetime.baby_ctx` 记住上一句类别，只说「一百二」也能接上 |
 | **4. 写飞书** | 解析成功 | POST 桥 `/record`，桥按去重键写表（喂养/排泄/睡眠/生长/泵奶）|
 | **5. 问句播报** | 语音问句（疑问词）| POST 桥 `/ask`，桥读全表缓存组话术 → HA 播报；泵奶问句只报次数/总量/上次 |
-| **6. 到点提醒** | 每 5 分钟轮询 | 超阈值 + 时段（7:00–22:00）+ 冷却时间，三重条件 |
+| **6. 到点提醒** | 每小时整点 | 超 180 分钟 + 时段（8:00–20:00）+ 1 小时冷却，三重条件 |
 
 ---
 
@@ -260,8 +261,8 @@ conditions:
 - [ ] 说「妈妈泵奶一百二」→ 飞书「泵奶」表多一条
 - [ ] 说「上次什么时候喂的」→ **不会**被记成一次喂养，且会播报答案
 - [ ] 说「今天总共吸了多少奶」→ 播报泵奶次数 + 总量
-- [ ] 补记非当天时间 → **被拒绝**
-- [ ] 距上次喂奶超 3 小时且在 7:00–22:00 → 自动播报
+- [ ] 说「补记，昨天下午三点喂了 90」→ 补进喂养表，且 `last_feed` 不被拉回昨天
+- [ ] 距上次喂奶超 3 小时且在 8:00–20:00 → 整点自动播报
 
 ---
 
@@ -317,7 +318,6 @@ ha-voice-baby-note/
 ├── ha/
 │   ├── configuration.template.yaml    # input_datetime + 模板传感器
 │   ├── automations.template.yaml      # 自动化（解析、记录、提醒、问答，含泵奶）
-│   ├── scripts.template.yaml          # 补记脚本
 │   └── helpers.md                     # UI 模板助手
 ├── images/
 │   └── architecture.png               # 架构图

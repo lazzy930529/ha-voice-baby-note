@@ -57,6 +57,10 @@ def call(method, path, data=None, token=None):
 
 
 def main():
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument('--no-write', action='store_true', help='跳过写入测试（只查读权限）')
+    opts, _ = ap.parse_known_args()
+
     st, r = call('POST', '/auth/v3/tenant_access_token/internal',
                  {'app_id': APP_ID, 'app_secret': APP_SECRET})
     tok = r.get('tenant_access_token')
@@ -69,13 +73,29 @@ def main():
         ('读 表列表   ', 'GET', f'/bitable/v1/apps/{BASE}/tables', None),
         ('读 字段列表 ', 'GET', f'/bitable/v1/apps/{BASE}/tables/{TBL}/fields', None),
         ('读 记录(1条)', 'GET', f'/bitable/v1/apps/{BASE}/tables/{TBL}/records?page_size=1', None),
-        ('写 新建记录 ', 'POST', f'/bitable/v1/apps/{BASE}/tables/{TBL}/records',
-         {'fields': {'类型': '其他', '原话': 'permission probe'}}),
     ]
     for name, m, p, d in checks:
         st, r = call(m, p, d, tok)
         code, msg = r.get('code'), r.get('msg') or r.get('err')
         print(f'[{name}] HTTP {st} code={code} msg={msg}')
+
+    if opts.no_write:
+        print('[写 新建记录 ] 跳过（--no-write）')
+        return
+
+    # 写入测试：先写一条探针记录，写完立刻删掉，不在表里留脏数据
+    st, r = call('POST', f'/bitable/v1/apps/{BASE}/tables/{TBL}/records',
+                 {'fields': {'类型': '其他', '原话': 'permission probe'}}, tok)
+    code, msg = r.get('code'), r.get('msg') or r.get('err')
+    print(f'[写 新建记录 ] HTTP {st} code={code} msg={msg}')
+    rec_id = ((r.get('data') or {}).get('record') or {}).get('record_id')
+    if rec_id:
+        st2, r2 = call('DELETE', f'/bitable/v1/apps/{BASE}/tables/{TBL}/records/{rec_id}', None, tok)
+        print(f'[删 探针记录 ] HTTP {st2} code={r2.get("code")} msg={r2.get("msg") or r2.get("err")}')
+    elif code not in (0, None):
+        print('  写入失败，没有产生探针记录')
+    else:
+        print('  写入成功但没拿到 record_id，请到表里手动删掉「permission probe」')
 
     print('\n判读：')
     print(' - 读全 OK、写 403/code=91403 → 应用还是"只读"：需要在 Base 里把应用改成可编辑协作者，')

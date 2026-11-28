@@ -54,12 +54,12 @@ none
 
 ## 3. 上次喂奶
 
-**作用**：把 `input_datetime.wei_nai_shi_jian` 格式化成 `MM-DD HH:MM` 方便展示。
+**作用**：把 `input_datetime.last_feed` 格式化成 `MM-DD HH:MM` 方便展示。
 
 **状态模板**：
 
 ```jinja
-{% set t = as_datetime(states('input_datetime.wei_nai_shi_jian')).astimezone() %}
+{% set t = as_datetime(states('input_datetime.last_feed')).astimezone() %}
 {{ t.strftime('%m-%d %H:%M') if t else '--' }}
 ```
 
@@ -72,7 +72,7 @@ none
 **状态模板**：
 
 ```jinja
-{% set t = as_datetime(states('input_datetime.wei_nai_shi_jian')).astimezone() %}
+{% set t = as_datetime(states('input_datetime.last_feed')).astimezone() %}
 {{ ((now() - t).total_seconds()//60) | int if t else '--' }}
 ```
 
