@@ -1,221 +1,582 @@
-# ============================================================
-# 育儿记录自动化（5 条）
-#
-# ⚠️ 使用前必须替换：
-#   YOUR_HOME_SCREEN_ID  → 客厅家庭屏设备 ID（如 1234567890）
-#   YOUR_HUB_DEVICE_ID   → 小米中枢网关设备 ID
-#   YOUR_ROOM1_PANEL_ID  → 主卧 86 面板设备 ID
-#   YOUR_ROOM2_PANEL_ID  → 北次卧 86 面板设备 ID
-#   YOUR_ROOM3_PANEL_ID  → 南次卧 86 面板设备 ID
-#                          设备 ID = 实体 ID 里 xiaomi_cn_ 后面那串数字
-#
-# 合并到 /config/automations.yaml 即可（追加到列表末尾）
-# ============================================================
+- id: 'baby_conv_buffer'
+  alias: 对话缓冲
+  description: 把小爱拆散的连续分句拼成一句（供记录自动化解析）
+  mode: queued
+  max: 20
+  trigger:
+    - trigger: state
+      entity_id: sensor.xiaomi_oh2p_d795_conversation
+      attribute: timestamp
+    - trigger: event
+      event_type: xiaomi_conversation
+  actions:
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.last_heard
+      data:
+        value: "{{ ((trigger.event.data.text | default('')) if trigger.platform == 'event' else state_attr('sensor.xiaomi_oh2p_d795_conversation','content')) or '' }}"
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.conv_buffer
+      data:
+        value: >-
+          {% set old = states('input_text.conv_buffer') or '' %}
+          {% if old in ['unknown','unavailable','none','None'] %}{% set old = '' %}{% endif %}
+          {% set txt = ((trigger.event.data.text | default('')) if trigger.platform == 'event' else state_attr('sensor.xiaomi_oh2p_d795_conversation','content')) or '' %}
+          {% set txt = txt | regex_replace('小爱同学|小爱同|小爱', '') %}
+          {% set txt = txt | regex_replace('月月|玥玥|越越|悦月|岳岳|月悦|悦悦宝宝', '悦悦') %}
+          {% if trigger.platform == 'event' %}{% set ts = (trigger.event.data.time | default(0)) / 1000 %}
+          {% else %}{% set tv = state_attr('sensor.xiaomi_oh2p_d795_conversation','timestamp') %}{% set ts = as_timestamp(tv) if tv else 0 %}{% endif %}
+          {% set fresh = ts and (now().timestamp() - ts) <= 60 %}
+          {% if not txt or not fresh %}{{ old }}
+          {% elif old.endswith(txt) %}{{ old }}
+          {% else %}{{ (old ~ ('。' if old else '') ~ txt) | regex_replace('。。+', '。') }}{% endif %}
 
-- id: 'baby_log_panel'
-  alias: 面板口令育儿记录（中枢虚拟事件）
-  description: 主卧/次卧面板说固定口令 → 米家场景触发中枢虚拟事件 → 自动写入「宝宝记录」清单并发手机通知
-  triggers:
-  - trigger: state
-    entity_id:
-    - event.xiaomi_cn_YOUR_HUB_DEVICE_ID_hub1_virtual_event_e_4_1
-  conditions: []
-  actions:
-  - if:
-    - condition: template
-      value_template: '{{ back }}'
-    then:
-    - action: input_datetime.set_datetime
-      target:
-        entity_id: input_datetime.wei_nai_shi_jian
-      data:
-        time: '{{ bt }}'
-    - action: script.bu_ji_wei_nai
-    - stop: 补记完成
-  - variables:
-      nm: '{% set ts = trigger.to_state %}{{ (ts.attributes.get(''事件名称'','''') | trim) if ts is not none else '''' }}'
-      tl: '{% set ts = trigger.to_state %}{{ ((ts.attributes.get(''事件名称'','''')) | lower) if ts is not none else '''' }}'
-      amt: '{% set ts = trigger.to_state %}{{ ((ts.attributes.get(''事件名称'','''')) if ts is not none else '''') | regex_findall(''(\d+(?:\.\d+)?)\s*(?:毫升|ml|cc)'') | first | default('''', true) }}'
-      mins: '{% set ts = trigger.to_state %}{{ ((ts.attributes.get(''事件名称'','''')) if ts is not none else '''') | regex_findall(''(\d+)\s*(?:分钟|min)'') | first | default('''', true) }}'
-      kind: '{% if ''拉屎'' in nm or ''拉了'' in nm or ''臭臭'' in nm or ''便便'' in nm or ''大便'' in nm %}便便{% elif ''尿布'' in nm or ''尿尿'' in nm or ''尿了'' in nm %}尿尿{% elif ''喝水'' in nm or ''喂水'' in nm %}喝水{% elif ''辅食'' in nm or
-        ''米糊'' in nm or ''果泥'' in nm or ''粥'' in nm %}辅食{% elif ''吸奶'' in nm or ''挤奶'' in nm or ''泵奶'' in nm %}吸奶{% elif ''睡'' in nm %}睡眠{% elif ''醒'' in nm %}醒来{% elif ''喂奶'' in nm or ''喝奶'' in nm or ''吃奶'' in nm or ''奶粉''
-        in nm or ''母乳'' in nm or ''亲喂'' in nm or ''乳'' in nm or ''奶'' in nm or ''毫升'' in tl or ''ml'' in tl %}喂奶{% else %}其他{% endif %}'
-      isq: '{{ (''什么时候'' in nm) or (''多久'' in nm) or (''几点'' in nm) or (''几时'' in nm) or (''多长'' in nm) or (''几次'' in nm) or (''多少'' in nm) or (''时间'' in nm) or (''上次'' in nm) or (''上一顿'' in nm) or (''查询'' in nm) or (''查一下''
-        in nm) or (''问一下'' in nm) or (''？'' in nm) or (''?'' in nm) }}'
-      back: '{{ ''补记'' in nm }}'
-      bt: '{% set tm = nm | regex_findall(''(\\d{1,2})[:：点](\\d{1,2})'') %}{% if tm %}{{ ''%02d:%02d:00'' | format(tm[0][0]|int, tm[0][1]|int) }}{% else %}{% set h = nm | regex_findall(''(\\d{1,2})点'') %}{% if h %}{{ ''%02d:00:00''
-        | format(h[0]|int) }}{% endif %}{% endif %}'
-  - condition: template
-    value_template: '{{ kind != ''其他'' and not isq }}'
-  - variables:
-      emoji: '{{ {''喂奶'':''🍼'',''换尿布'':''🧷'',''尿尿'':''🧷'',''便便'':''💩'',''睡眠'':''😴'',''醒来'':''☀️'',''喝水'':''💧'',''辅食'':''🥣'',''吸奶'':''🥛''}.get(kind,''📝'') }}'
-      line: '{{ now().strftime(''%m-%d %H:%M'') }} {{ emoji }} {{ kind }}{% if amt %} {{ amt }}ml{% endif %}{% if mins %} {{ mins }}分钟{% endif %}｜{{ nm }}'
-  - action: todo.add_item
-    target:
-      entity_id: todo.bao_bao_ji_lu
-    data:
-      item: '{{ line }}'
-  - action: logbook.log
-    data:
-      name: 育儿记录
-      message: '{{ line }}'
-    metadata: {}
-    continue_on_error: true
+- id: 'baby_feed_record'
+  alias: 小爱喂奶记录
+  description: 合并分句后解析类型 / 数值 / 时刻 → 写入宝宝记录（支持补记过去的事件）
   mode: queued
-  max: 10
-- id: 'baby_log_voice'
-  alias: 小爱语音育儿记录（客厅家庭屏·自由说话）
-  description: 客厅家庭屏的小爱对话原文 → 自动识别类型与奶量 → 写入「宝宝记录」清单并推送到手机
-  triggers:
-  - trigger: template
-    value_template: '{% set s = states(''sensor.xiao_ai_yuan_hua_shi_jian_chuo'') %}{% set last = state_attr(''automation.xiao_ai_yu_yin_yu_er_ji_lu_ke_ting_jia_ting_ping_zi_you_shuo_hua'',''last_triggered'') %}{{ s not in
-      [''none'',''unknown'',''unavailable'',''''] and (last is none or as_datetime(s) > last) }}'
-  conditions: []
+  max: 20
+  trigger:
+    - trigger: state
+      entity_id: sensor.xiaomi_oh2p_d795_conversation
+      attribute: timestamp
+    - trigger: event
+      event_type: xiaomi_conversation
   actions:
-  - variables:
-      src: '{% set all = states.sensor | selectattr(''entity_id'',''search'',''_conversation'') | list %}{% set pref = all | selectattr(''entity_id'',''search'',''YOUR_HOME_SCREEN_ID|x8f'') | list %}{% set e = pref if pref | count
-        > 0 else all %}{{ e[0].entity_id if e | count > 0 else '''' }}'
-  - condition: template
-    value_template: '{{ src != '''' }}'
-  - action: homeassistant.update_entity
-    target:
-      entity_id: '{{ src }}'
-    continue_on_error: true
-  - delay:
-      seconds: 2
-  - variables:
-      txt: '{{ states(src) | trim }}'
-      tl: '{{ states(src) | lower }}'
-      amt: '{{ states(src) | regex_findall(''(\d+(?:\.\d+)?)\s*(?:毫升|ml|cc)'') | first | default('''', true) }}'
-      mins: '{{ states(src) | regex_findall(''(\d+)\s*(?:分钟|min)'') | first | default('''', true) }}'
-      kind: '{% if ''拉屎'' in txt or ''拉了'' in txt or ''臭臭'' in txt or ''便便'' in txt or ''大便'' in txt %}便便{% elif ''尿布'' in txt or ''尿尿'' in txt or ''尿了'' in txt %}尿尿{% elif ''喝水'' in txt or ''喂水'' in txt or (''水'' in txt and
-        (''喝'' in txt or ''喂'' in txt)) %}喝水{% elif ''辅食'' in txt or ''米糊'' in txt or ''果泥'' in txt or ''粥'' in txt %}辅食{% elif ''吸奶'' in txt or ''挤奶'' in txt or ''泵奶'' in txt %}吸奶{% elif ''睡'' in txt %}睡眠{% elif ''醒'' in
-        txt %}醒来{% elif ''喂奶'' in txt or ''喝奶'' in txt or ''吃奶'' in txt or ''奶粉'' in txt or ''母乳'' in txt or ''亲喂'' in txt or ''乳'' in txt or ''奶'' in txt or ''毫升'' in tl or ''ml'' in tl or ''cc'' in tl %}喂奶{% else %}其他{%
-        endif %}'
-      strong: '{{ True if (''奶'' in txt or ''毫升'' in tl or ''ml'' in tl or ''cc'' in tl or ''尿布'' in txt or ''拉了'' in txt or ''尿了'' in txt or ''拉屎'' in txt or ''尿尿'' in txt or ''臭臭'' in txt or ''便便'' in txt or ''辅食'' in txt
-        or ''米糊'' in txt or ''果泥'' in txt or ''吸奶'' in txt or ''挤奶'' in txt or ''泵奶'' in txt) else False }}'
-      baby: '{{ True if (''宝宝'' in txt or ''娃'' in txt or ''闺女'' in txt or ''儿子'' in txt or ''团团'' in txt) else False }}'
-      isq: '{{ (''什么时候'' in txt) or (''多久'' in txt) or (''几点'' in txt) or (''几时'' in txt) or (''多长'' in txt) or (''几次'' in txt) or (''多少'' in txt) or (''时间'' in txt) or (''上次'' in txt) or (''上一顿'' in txt) or (''查询'' in txt)
-        or (''查一下'' in txt) or (''问一下'' in txt) or (''？'' in txt) or (''?'' in txt) }}'
-      back: '{{ ''补记'' in txt }}'
-      bt: '{% set tm = txt | regex_findall(''(\\d{1,2})[:：点](\\d{1,2})'') %}{% if tm %}{{ ''%02d:%02d:00'' | format(tm[0][0]|int, tm[0][1]|int) }}{% else %}{% set h = txt | regex_findall(''(\\d{1,2})点'') %}{% if h %}{{ ''%02d:00:00''
-        | format(h[0]|int) }}{% endif %}{% endif %}'
-  - if:
-    - condition: template
-      value_template: '{{ back }}'
-    then:
-    - action: input_datetime.set_datetime
+    # 小爱常把一句话切成好几段（"下午五点" / "喂了十分钟奶" / "喂的是左侧"），
+    # 先等 10 秒让分句都进缓冲；若还在说，再等 6 秒（single 模式会丢掉期间的重复触发）
+    - delay: '00:00:05'
+    - repeat:
+        count: 1
+        sequence:
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ trigger.platform == 'event'
+                     and trigger.event.data.time is defined
+                     and (now().timestamp() - (trigger.event.data.time / 1000)) < 3 }}
+            then:
+              - delay: '00:00:03'
+    - variables:
+        p: >-
+          {% set t = states('input_text.conv_buffer') or '' %}
+          {% if t in ['unknown','unavailable','none'] %}{% set t = '' %}{% endif %}
+          {% set t = t | regex_replace('小爱同学|小爱同|小爱', '') %} {% set t = t | regex_replace('月月|玥玥|越越|悦月|岳岳|月悦', '悦悦') %} {%- set baby = ('悦悦' in t) or ('宝宝' in t) or ('宝贝' in t) or ('娃' in t) or ('闺女' in t) or ('女儿' in t) or ('孩子' in t) or ('小悦' in t) or ('崽' in t) -%}
+          {#- 中文数字 → 整数（支持 一百五=150 / 一百零二=102 / 三十七 / 十五） -#}
+          {%- macro cn2num(s) -%}
+          {%- set dg = {'零':0,'〇':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9} -%}
+          {%- set ns = namespace(total=0, sec=0, num=-1, lastunit=1, zeroed=false) -%}
+          {%- for ch in s -%}
+          {%- if ch in ['零','〇'] -%}{%- set ns.zeroed = true -%}{%- set ns.num = -1 -%}
+          {%- elif ch in dg -%}{%- set ns.num = dg[ch] -%}
+          {%- elif ch == '十' -%}{%- set ns.sec = ns.sec + ((ns.num if ns.num >= 0 else 1) * 10) -%}{%- set ns.num = -1 -%}{%- set ns.lastunit = 10 -%}
+          {%- elif ch == '百' -%}{%- set ns.sec = ns.sec + ((ns.num if ns.num >= 0 else 1) * 100) -%}{%- set ns.num = -1 -%}{%- set ns.lastunit = 100 -%}
+          {%- elif ch == '千' -%}{%- set ns.sec = ns.sec + ((ns.num if ns.num >= 0 else 1) * 1000) -%}{%- set ns.num = -1 -%}{%- set ns.lastunit = 1000 -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- set base = ns.total + ns.sec -%}
+          {%- if ns.num == -1 -%}{{ base }}
+          {%- elif ns.zeroed -%}{{ base + ns.num }}
+          {%- elif ns.lastunit > 10 and ns.sec > 0 -%}{{ base + ns.num * (ns.lastunit // 10) }}
+          {%- else -%}{{ base + ns.num }}
+          {%- endif -%}
+          {%- endmacro -%}
+          {#- 任意数字 token（阿拉伯或中文）→ 整数 -#}
+          {%- macro tonum(s) -%}
+          {%- if s is string and (s | regex_findall('[0-9]') | length) > 0 -%}{{ s | int(0) }}{%- else -%}{{ cn2num(s) | int(0) }}{%- endif -%}
+          {%- endmacro -%}
+          {#- 时段 -#}
+          {%- set pn = namespace(p='') -%}
+          {%- for w in ['凌晨','早上','早晨','上午','中午','下午','傍晚','晚上','夜里'] -%}
+          {%- if w in t and pn.p == '' -%}{%- set pn.p = w -%}{%- endif -%}
+          {%- endfor -%}
+          {#- 时刻：时段 + H点M / H:MM（中文或阿拉伯） -#}
+          {%- set t2 = t | regex_replace('([0-9零〇一二两三四五六七八九十\.]+)\s*点\s*([0-9零〇一二两三四五六七八九十]+)?\s*(公斤|kg|KG|斤|克|度|℃|厘米|cm|CM|公分)', ' ') -%}
+          {%- set tm = t2 | regex_findall('([0-9零〇一二两三四五六七八九十]{1,3})\s*[点:：]\s*([0-9零〇一二两三四五六七八九十]{0,3})') -%}
+          {%- set has_time = tm | length > 0 -%}
+          {%- set hh = 0 -%}{%- set mm = 0 -%}
+          {%- if has_time -%}
+          {%- set hh = tonum(tm[0][0]) | int -%}
+          {%- set mtxt = tm[0][1] -%}
+          {%- if mtxt == '' or mtxt is none -%}
+          {%- if '半' in t -%}{%- set mm = 30 -%}{%- else -%}{%- set mm = 0 -%}{%- endif -%}
+          {%- else -%}
+          {%- set mm = tonum(mtxt) | int -%}
+          {%- endif -%}
+          {%- if pn.p in ['夜里'] and hh < 6 -%}{%- set hh = hh -%}
+          {%- elif pn.p in ['下午','傍晚','晚上','夜里'] and hh < 12 -%}{%- set hh = hh + 12 -%}{%- endif -%}
+          {%- if pn.p == '中午' and hh < 11 -%}{%- set hh = hh + 12 -%}{%- endif -%}
+          {%- if pn.p in ['凌晨','早上','早晨','上午'] and hh == 12 -%}{%- set hh = 0 -%}{%- endif -%}
+          {%- if pn.p in ['晚上','夜里'] and hh == 24 -%}{%- set hh = 0 -%}{%- endif -%}
+          {%- endif -%}
+          {%- set base_dt = now().replace(second=0, microsecond=0) -%}
+          {%- set dayoff = 0 -%}
+          {%- if '前天' in t -%}{%- set dayoff = 2 -%}
+          {%- elif '昨天' in t -%}{%- set dayoff = 1 -%}{%- endif -%}
+          {%- if has_time -%}
+          {%- set dt = base_dt.replace(hour=hh, minute=mm) -%}
+          {%- if dayoff > 0 -%}{%- set dt = dt - timedelta(days=dayoff) -%}
+          {%- elif dt > base_dt -%}{%- set dt = dt - timedelta(days=1) -%}{%- endif -%}
+          {%- else -%}
+          {%- set dt = base_dt - timedelta(days=dayoff) -%}
+          {%- endif -%}
+          {#- 相对时间：X分钟前 / 半小时前 / 一个半小时前 / X小时前 -#}
+          {%- set rel = 0 -%}
+          {%- set rc = t | regex_findall('([0-9零〇一二两三四五六七八九十]+)\s*(?:个)?\s*(?:小时|钟头)\s*([0-9零〇一二两三四五六七八九十]+)\s*分钟\s*前') -%}
+          {%- if (rc | length) > 0 -%}{%- set rel = (tonum(rc[0][0]) | int(0)) * 60 + (tonum(rc[0][1]) | int(0)) -%}{%- endif -%}
+          {%- set r1 = t | regex_findall('([0-9零〇一二两三四五六七八九十]+)\s*分钟\s*前') -%}
+          {%- if (r1 | length) > 0 -%}{%- set rel = tonum(r1[0]) | int(0) -%}{%- endif -%}
+          {%- if '半小时前' in t and rel == 0 -%}{%- set rel = 30 -%}{%- endif -%}
+          {%- if '一个半小时前' in t -%}{%- set rel = 90 -%}{%- endif -%}
+          {%- set r2 = t | regex_findall('([0-9零〇一二两三四五六七八九十]+)\s*(?:个)?\s*(?:小时|钟头)\s*前') -%}
+          {%- if (r2 | length) > 0 -%}{%- set rel = (tonum(r2[0]) | int(0)) * 60 -%}{%- endif -%}
+          {%- if rel > 0 -%}{%- set dt = dt - timedelta(minutes=rel) -%}{%- endif -%}
+          {#- 奶量 -#}
+          {%- set mls = t | regex_findall('([0-9]+(?:\.[0-9]+)?|[零〇一二两三四五六七八九十百]+)\s*(?:毫升|ml|ML|cc)') -%}
+          {%- set amt = (tonum(mls[0]) | float(0)) if (mls | length) > 0 else 0 -%}
+          {%- if amt == 0 -%}
+          {%- set ml2 = t | regex_findall('(?:喂奶|喝奶|吃奶|亲喂|奶)[了啦]?\s*([0-9零〇一二两三四五六七八九十百]+)(?!\s*[0-9零〇一二两三四五六七八九十百]*\s*(?:分钟|分|点|度|斤|公斤|厘米|公分|次|个))') -%}
+          {%- if (ml2 | length) > 0 -%}{%- set amt = (tonum(ml2[0]) | float(0)) -%}{%- endif -%}
+          {%- endif -%}
+          {%- if amt == 0 and '剩' not in t -%}
+          {%- set ml3 = t | regex_findall('(?:喂了|为了|喝了|吃了|喂|喝)\s*([0-9]{2,3}|[零〇一二两三四五六七八九十百]+)(?!\s*[0-9零〇一二两三四五六七八九十百]*\s*(?:分钟|分|点|度|斤|公斤|厘米|公分|次|个))') -%}
+          {%- if (ml3 | length) > 0 -%}
+          {%- set v3 = tonum(ml3[0]) | float(0) -%}
+          {%- if v3 >= 20 and v3 <= 400 -%}{%- set amt = v3 -%}{%- endif -%}
+          {%- endif -%}
+          {%- endif -%}
+          {#- 泵奶裸数字：泵了150 / 吸了一百二 / 挤奶120（排除 X分钟） -#}
+          {%- if amt == 0 -%}
+          {%- set pml = t | regex_findall('(?:泵奶|吸奶|挤奶|泵了|吸了|挤了|打了|泵|吸|挤|打)[了啦]?\s*([0-9]{2,3}|[零〇一二两三四五六七八九十百]+)(?!\s*[0-9零〇一二两三四五六七八九十]*\s*(?:分钟|分|点|度|斤|公斤|厘米|公分|次|个))') -%}
+          {%- if (pml | length) > 0 -%}{%- set v4 = tonum(pml[0]) | float(0) -%}{%- if v4 >= 10 and v4 <= 500 -%}{%- set amt = v4 -%}{%- endif -%}{%- endif -%}
+          {%- endif -%}
+          {#- 时长（分钟）：支持 X小时Y分钟 / 半小时 / 一个半小时 / 一刻钟，且排除"X分钟前" -#}
+          {%- set tdur = t | regex_replace('([0-9零〇一二两三四五六七八九十]+)\s*(?:个)?\s*(?:小时|钟头)\s*([0-9零〇一二两三四五六七八九十]+)\s*分钟\s*前', ' ') -%}
+          {%- set tdur = tdur | regex_replace('([0-9零〇一二两三四五六七八九十半]+)\s*分钟\s*前', ' ') -%}
+          {%- set tdur = tdur | regex_replace('([0-9零〇一二两三四五六七八九十半]+)?\s*个?\s*(?:小时|钟头|刻钟)\s*前', ' ') -%}
+          {%- set dh = tdur | regex_findall('([0-9]+|[零〇一二两三四五六七八九十]+)\s*(?:个)?\s*(?:小时|钟头)') -%}
+          {%- set dm = tdur | regex_findall('([0-9]+|[零〇一二两三四五六七八九十百]+)\s*分钟') -%}
+          {%- set dur = 0 -%}
+          {%- if (dh | length) > 0 -%}{%- set dur = (tonum(dh[0]) | int(0)) * 60 -%}{%- endif -%}
+          {%- if (dm | length) > 0 -%}{%- set dur = dur + (tonum(dm[0]) | int(0)) -%}{%- endif -%}
+          {%- if dur == 0 and '一个半小时' in tdur -%}{%- set dur = 90 -%}
+          {%- elif dur == 0 and '半小时' in tdur -%}{%- set dur = 30 -%}{%- endif -%}
+          {%- if dur == 0 and '一刻钟' in tdur -%}{%- set dur = 15 -%}{%- endif -%}
+          {#- 左右侧 -#}
+          {%- set sn = namespace(s='') -%}
+          {%- if '双侧' in t or '两边' in t or '两侧' in t or '双乳' in t -%}{%- set sn.s = '双' -%}
+          {%- elif '左侧' in t or '左边' in t or '左乳' in t -%}{%- set sn.s = '左' -%}
+          {%- elif '右侧' in t or '右边' in t or '右乳' in t -%}{%- set sn.s = '右' -%}{%- endif -%}
+          {%- set side = sn.s -%}
+          {#- 体温：37.5度 / 三十七度五 / 三十七点五度 -#}
+          {%- set tpa = t | regex_findall('([0-9]+(?:\.[0-9]+)?)\s*(?:度|℃)') -%}
+          {%- set tpa2 = t | regex_findall('([0-9]+)\s*度\s*([0-9])') -%}
+          {%- set tp = 0 -%}
+          {%- if (tpa2 | length) > 0 -%}
+          {%- set tp = (tpa2[0][0] | float(0)) + ((tpa2[0][1] | float(0)) / 10) -%}
+          {%- elif (tpa | length) > 0 -%}
+          {%- set tp = tpa[0] | float(0) -%}
+          {%- else -%}
+          {%- set tpb = t | regex_findall('([零〇一二两三四五六七八九十]{2,3})度([一二三四五六七八九])') -%}
+          {%- if (tpb | length) > 0 -%}
+          {%- set tp = (cn2num(tpb[0][0]) | float(0)) + ((cn2num(tpb[0][1]) | float(0)) / 10) -%}
+          {%- else -%}
+          {%- set tpc = t | regex_findall('([零〇一二两三四五六七八九十]{2,3})度') -%}
+          {%- if (tpc | length) > 0 -%}{%- set tp = cn2num(tpc[0]) | float(0) -%}{%- endif -%}
+          {%- endif -%}
+          {%- endif -%}
+          {#- 体重：12斤 / 六点五公斤 / 6.5kg / 六斤半 -#}
+          {%- set wta = t | regex_findall('([0-9]+(?:\.[0-9]+)?|[零〇一二两三四五六七八九十]+(?:点[一二三四五六七八九])?)\s*(公斤|kg|KG|斤|克)') -%}
+          {%- set wtkg = 0 -%}{%- set wt_raw = '' -%}
+          {%- if (wta | length) > 0 -%}
+          {%- set raw = wta[0][0] -%}
+          {%- set unit = wta[0][1] -%}
+          {%- set val = 0 -%}
+          {%- if '点' in raw -%}
+          {%- set parts = raw.split('点') -%}{%- set val = (cn2num(parts[0]) | float(0)) + ((cn2num(parts[1]) | float(0)) / 10) -%}
+          {%- else -%}
+          {%- set val = (raw | float(0)) if (raw | regex_findall('[0-9]') | length) > 0 else (cn2num(raw) | float(0)) -%}
+          {%- endif -%}
+          {%- if '半' in t and '点' not in raw -%}{%- set val = val + 0.5 -%}{%- endif -%}
+          {%- if unit in ['斤'] -%}{%- set wtkg = val * 0.5 -%}{%- else -%}{%- set wtkg = val -%}{%- endif -%}
+          {%- set wt_raw = (raw ~ unit) ~ ('半' if ('半' in t and '点' not in raw) else '') -%}
+          {%- endif -%}
+          {#- 身高：55厘米 / 五十五公分 / 55cm -#}
+          {%- set hta = t | regex_findall('([0-9]+(?:\.[0-9]+)?|[零〇一二两三四五六七八九十百]+)\s*(厘米|cm|CM|公分)') -%}
+          {%- set ht = 0 -%}
+          {%- if (hta | length) > 0 -%}
+          {%- set r = hta[0][0] -%}
+          {%- set ht = (r | float(0)) if (r | regex_findall('[0-9]') | length) > 0 else (cn2num(r) | float(0)) -%}
+          {%- endif -%}
+          {%- if '剩' in t and amt > 0 -%}
+          {%- set rem = t | regex_findall('剩[了]?\\s*([0-9]+|[零〇一二两三四五六七八九十百]+)\\s*(?:毫升|ml|cc)?') -%}
+          {%- if (rem | length) > 0 and amt == (tonum(rem[0]) | float(0)) -%}{%- set amt = 0 -%}{%- endif -%}
+          {%- endif -%}
+          {#- 类型 -#}
+          {%- set kind = '其他' -%}
+          {%- set meta = ('帮我记录' in t) or ('记录一下' in t) or ('记一下' in t) or ('帮我记' in t) or ('记录下来' in t) -%}
+          {%- set has_data = amt > 0 or dur > 0 or tp > 0 or wtkg > 0 or ht > 0 or side != '' or has_time -%}
+          {%- if meta and not has_data -%}
+          {%- elif '提醒' in t or '闹钟' in t or '叫我' in t or '定时' in t -%}
+          {%- set kind = '其他' -%}
+          {%- elif ('洗' in t or '消毒' in t or '刷' in t) and amt == 0 and dur == 0 -%}{%- set kind = '其他' -%}
+          {%- elif '吐奶' in t or '吐了' in t or '溢奶' in t or '回奶' in t or '喷奶' in t or '吐乃' in t -%}{%- set kind = '吐奶' -%}
+          {%- elif '体温' in t or '发烧' in t or '温度' in t or '度' in t and tp > 0 -%}{%- set kind = '体温' -%}
+          {%- elif tp > 0 and ('度' in t or '℃' in t) -%}{%- set kind = '体温' -%}
+          {%- elif '体重' in t or '多重' in t or '公斤' in t or 'kg' in (t|lower) or '斤' in t -%}{%- set kind = '体重' -%}
+          {%- elif '身高' in t or '多高' in t or '身长' in t or '厘米' in t or 'cm' in (t|lower) or '公分' in t -%}{%- set kind = '身高' -%}
+          {%- elif '便便' in t or '臭臭' in t or '粑粑' in t or '屎' in t or '拉了' in t or '大便' in t or '拉稀' in t or '稀便' in t or '水便' in t or '便秘' in t -%}{%- set kind = '便便' -%}
+          {%- elif '尿布' in t or '尿片' in t or '尿尿' in t or '尿了' in t or '小便' in t or '把尿' in t -%}{%- set kind = '尿尿' -%}
+          {%- elif '喝水' in t or '喂水' in t or '几口水' in t or '些水' in t or '一点水' in t -%}{%- set kind = '喝水' -%}
+          {%- elif '辅食' in t or '米糊' in t or '米粉' in t or '果泥' in t or '菜泥' in t or '肉泥' in t or '粥' in t or '蛋黄' in t or '面条' in t or '米饭' in t or '吃了饭' in t -%}{%- set kind = '辅食' -%}
+          {%- elif '睡了' in t or '睡着' in t or '入睡' in t or '睡觉' in t or '午睡' in t or '小睡' in t or '要睡' in t -%}{%- set kind = '睡眠' -%}
+          {%- elif '醒' in t -%}{%- set kind = '醒来' -%}
+          {%- elif '喂奶' in t or '喝奶' in t or '吃奶' in t or '奶粉' in t or '母乳' in t or '亲喂' in t or '瓶喂' in t or '奶瓶喂' in t or '喂了' in t or '喂完' in t or '喂过' in t or '奶' in t -%}{%- set kind = '喂奶' -%}
+          {%- elif amt > 0 or dur > 0 -%}{%- set kind = '喂奶' -%}
+          {%- endif -%}
+          {#- 是否问句 -#}
+          {%- set qwords = ['什么时候','啥时候','几时','几点','多久','多长时间','多少','几次','上次','查询','时间','哪里','哪儿','怎么','为什么','如何','能不能','可不可以','有没有','是不是','吗','呢'] -%}
+          {%- set isq = namespace(v=false) -%}
+          {%- for w in qwords -%}{%- if w in t -%}{%- set isq.v = true -%}{%- endif -%}
+          {%- endfor -%}
+          {%- if '?' in t or '？' in t -%}{%- set isq.v = true -%}{%- endif -%}
+          {#- 泵奶：妈妈侧动作，关键词族 + 同音，且不含宝宝主语才算泵奶（含宝宝=亲喂） -#}
+          {%- set pump = ('泵奶' in t) or ('棒奶' in t) or ('邦奶' in t) or ('泵乃' in t) or ('棒乃' in t) or ('打奶' in t) or ('吸奶' in t) or ('西奶' in t) or ('熙奶' in t) or ('吸乃' in t) or ('挤奶' in t) or ('几奶' in t) or ('机奶' in t) or ('抽奶' in t) or ('吸出来' in t) or ('泵了' in t) or ('吸了' in t) or ('挤了' in t) -%}
+          {%- set cleaning = ('洗' in t) or ('消毒' in t) or ('刷' in t) -%}
+          {%- if pump and (not baby) and (not cleaning) -%}{%- set kind = '泵奶' -%}{%- endif -%}
+          {%- set ctx = states('input_datetime.baby_ctx') -%}{%- set ctx_ok = false -%}{%- set has_signal = amt > 0 or dur > 0 or tp > 0 or wtkg > 0 or ht > 0 or ('屎' in t) or ('尿' in t) or ('吐' in t) or ('便' in t) or ('睡' in t) or ('醒' in t) -%}{%- if ctx not in ['unknown','unavailable','None','none',''] and has_signal -%}{%- set gap = as_timestamp(now()) - as_timestamp(ctx) -%}{%- if gap >= 0 and gap <= 20 -%}{%- set ctx_ok = true -%}{%- endif -%}{%- endif -%}{%- set baby = baby or ctx_ok -%}{{ {'kind':(kind if (baby or kind == '泵奶') else '其他'),'isq':isq.v,'baby':baby,'ts':dt.isoformat(),'ts_epoch':dt.timestamp(),
+          'amt':amt,'dur':dur,'side':side,'temp':tp,'wtkg':wtkg,'wt_raw':wt_raw,'ht':ht,
+          'period':pn.p,'has_time':has_time,'txt':t,'subject':(baby or kind == '泵奶')} | tojson }}
+        d: "{{ p | from_json }}"
+    - action: input_text.set_value
       target:
-        entity_id: input_datetime.wei_nai_shi_jian
+        entity_id: input_text.conv_buffer
       data:
-        time: '{{ bt }}'
-    - action: script.bu_ji_wei_nai
-    - stop: 补记完成
-  - condition: template
-    value_template: '{{ txt not in [''none'',''unknown'',''unavailable'',''''] and kind != ''其他'' and (not isq) and (strong or baby) }}'
-  - variables:
-      emoji: '{{ {''喂奶'':''🍼'',''换尿布'':''🧷'',''尿尿'':''🧷'',''便便'':''💩'',''睡眠'':''😴'',''醒来'':''☀️'',''喝水'':''💧'',''辅食'':''🥣'',''吸奶'':''🥛''}.get(kind,''📝'') }}'
-      line: '{{ now().strftime(''%m-%d %H:%M'') }} {{ emoji }} {{ kind }}{% if amt %} {{ amt }}ml{% endif %}{% if mins %} {{ mins }}分钟{% endif %}｜{{ txt }}'
-  - action: todo.add_item
-    target:
-      entity_id: todo.bao_bao_ji_lu
-    data:
-      item: '{{ line }}'
-  - action: logbook.log
-    data:
-      name: 育儿记录
-      message: '{{ line }}'
-    metadata: {}
-    continue_on_error: true
-  mode: queued
-  max: 10
-- id: 'baby_timer'
+        value: ""
+    - if:
+        - condition: template
+          value_template: "{{ d.subject and d.kind != '其他' and not d.isq }}"
+      then:
+        - variables:
+            emoji: >-
+              {{ {'喂奶':'🍼','泵奶':'🥛','尿尿':'🧷','便便':'💩','睡眠':'😴','醒来':'☀️','喝水':'💧','辅食':'🥣','吐奶':'🤮','体温':'🌡','体重':'⚖','身高':'📏'}.get(d.kind,'📝') }}
+            detail: >-
+              {%- set parts = [] -%}
+              {%- if d.amt > 0 -%}{%- set parts = parts + [(d.amt | round(0) | int | string) ~ 'ml'] -%}{%- endif -%}
+              {%- if d.dur > 0 -%}{%- set parts = parts + [d.dur | string ~ '分钟'] -%}{%- endif -%}
+              {%- if d.side -%}{%- set parts = parts + [d.side ~ '侧'] -%}{%- endif -%}
+              {%- if d.temp > 0 -%}{%- set parts = parts + [d.temp | string ~ '℃'] -%}{%- endif -%}
+              {%- if d.wt_raw -%}{%- set parts = parts + [d.wt_raw] -%}{%- endif -%}
+              {%- if d.ht > 0 -%}{%- set parts = parts + [(d.ht | round(0) | int | string) ~ '厘米'] -%}{%- endif -%}
+              {{ parts | join(' ') }}
+            line: >-
+              {{ as_datetime(d.ts).strftime('%m-%d %H:%M') }} {{ emoji }} {{ d.kind }}{% if detail %} {{ detail }}{% endif %}｜{{ d.txt }}
+        - action: todo.add_item
+          target:
+            entity_id: todo.bao_bao_ji_lu
+          data:
+            item: "{{ line }}"
+        - action: input_datetime.set_datetime
+          target:
+            entity_id: input_datetime.baby_ctx
+          data:
+            datetime: '{{ now().strftime(''%Y-%m-%d %H:%M:%S'') }}'
+        - action: rest_command.baby_feishu_record
+          continue_on_error: true
+          alias: 写飞书（飞书是唯一真相）
+          data:
+            payload: >-
+              {{ {'kind': d.kind,
+                  'time': as_datetime(d.ts).strftime('%Y-%m-%d %H:%M'),
+                  'amt': d.amt | float(0),
+                  'minutes': d.dur | int(0),
+                  'side': ('左侧' if d.side == '左' else ('右侧' if d.side == '右' else ('双侧' if d.side == '双' else ''))),
+                  'value': (d.temp if d.kind == '体温' else (d.wtkg if d.kind == '体重' else (d.ht if d.kind == '身高' else none))),
+                  'raw': d.txt} | tojson }}
+        - if:
+            - condition: template
+              value_template: "{{ d.kind == '喂奶' }}"
+          then:
+            - if:
+                - condition: template
+                  alias: 只有比现有基准更晚的喂奶才更新基准
+                  value_template: >-
+                    {% set l = state_attr('input_datetime.last_feed','timestamp') %}
+                    {{ l is none or d.ts_epoch >= l }}
+              then:
+                - action: input_datetime.set_datetime
+                  target:
+                    entity_id: input_datetime.last_feed
+                  data:
+                    datetime: "{{ as_datetime(d.ts).strftime('%Y-%m-%d %H:%M:%S') }}"
+                - action: input_number.set_value
+                  target:
+                    entity_id: input_number.last_feed_amt
+                  data:
+                    value: "{{ d.amt | float(0) }}"
+        - if:
+            - condition: template
+              value_template: "{{ d.kind == '体温' and d.temp > 0 }}"
+          then:
+            - action: input_number.set_value
+              target:
+                entity_id: input_number.last_temp
+              data:
+                value: "{{ d.temp }}"
+        - if:
+            - condition: template
+              value_template: "{{ d.kind == '体重' and d.wtkg > 0 }}"
+          then:
+            - action: input_number.set_value
+              target:
+                entity_id: input_number.last_weight
+              data:
+                value: "{{ d.wtkg }}"
+        - if:
+            - condition: template
+              value_template: "{{ d.kind == '身高' and d.ht > 0 }}"
+          then:
+            - action: input_number.set_value
+              target:
+                entity_id: input_number.last_height
+              data:
+                value: "{{ d.ht }}"
+        - action: logbook.log
+          continue_on_error: true
+          data:
+            name: 育儿记录
+            message: "{{ line }}"
+
+
+- id: 'baby_feed_timer'
   alias: 喂奶计时器
-  description: 只在「喂奶类」事件上更新 last_triggered，作为「距上次喂奶多久」的持久状态（静默：不发声、不推送）
-  triggers:
-  - trigger: state
-    entity_id: event.xiaomi_cn_YOUR_HUB_DEVICE_ID_hub1_virtual_event_e_4_1
-  - trigger: state
-    entity_id: sensor.xiao_ai_yuan_hua_shi_jian_chuo
-  conditions:
-  - condition: template
-    value_template: '{% set st = trigger.to_state %}{% set ev = st.attributes.get(''事件名称'') if st is not none else none %}{% set t = ev if ev not in [none,'''',None] else states(''sensor.xiao_ai_yuan_hua'') %}{% set key =
-      (''奶'' in t) or (''毫升'' in t) or (''ml'' in (t|lower)) or (''母乳'' in t) or (''亲喂'' in t) %}{% set fresh = true %}{% if ev in [none,'''',None] %}{% set stt = st.state if st is not none else '''' %}{% set last = state_attr(''automation.wei_nai_ji_shi_qi'',''last_triggered'')
-      %}{% if stt not in [''none'',''unknown'',''unavailable'',''''] and last is not none %}{% set fresh = as_datetime(stt) > last %}{% endif %}{% endif %}{% set isq = (''什么时候'' in t) or (''多久'' in t) or (''几点'' in t) or (''几时''
-      in t) or (''多长'' in t) or (''几次'' in t) or (''多少'' in t) or (''时间'' in t) or (''上次'' in t) or (''上一顿'' in t) or (''查询'' in t) or (''查一下'' in t) or (''问一下'' in t) or (''？'' in t) or (''?'' in t) %}{{ key and fresh and
-      not isq }}'
-  actions:
-  - action: input_datetime.set_datetime
-    target:
-      entity_id: input_datetime.wei_nai_shi_jian
-    data:
-      datetime: '{{ now().strftime(''%Y-%m-%d %H:%M:%S'') }}'
-  - action: logbook.log
-    data:
-      name: 喂奶计时
-      message: 喂奶计时点 {{ now().strftime('%m-%d %H:%M') }}
+  description: 只在喂奶类对话上更新 last_triggered，作为「距上次喂奶」的持久基准（静默）
   mode: queued
   max: 10
-- actions:
-  - variables:
-      line: 提醒一下，宝宝该喂奶了。距上次喂奶已经 {{ (m // 60) | int }} 小时 {{ (m % 60) | int }} 分钟。
-      m: '{% set l = state_attr(''automation.wei_nai_ji_shi_qi'',''last_triggered'') %}{{ (((now() - l).total_seconds() // 60) | int) if l else 0 }}'
-  - action: notify.send_message
-    continue_on_error: true
-    data:
-      message: '{{ line }}'
-    target:
-      entity_id:
-      - notify.xiaomi_cn_YOUR_HOME_SCREEN_ID_x8f_play_text_a_7_3
-      - notify.xiaomi_cn_YOUR_ROOM1_PANEL_ID_86v1_play_text_a_5_3
-  - action: logbook.log
-    data:
-      message: '{{ line }}'
-      name: 喂奶提醒
-  alias: 喂奶时间提醒
+  trigger:
+    - trigger: template
+      value_template: >-
+        {% set ts = state_attr('sensor.xiaomi_oh2p_d795_conversation','timestamp') %}
+        {% set last = state_attr('automation.wei_nai_ji_shi_qi','last_triggered') %}
+        {{ ts not in [none,'','unknown','unavailable']
+           and (now() - as_datetime(ts) < timedelta(minutes=15))
+           and (last is none or as_datetime(ts) > last) }}
   conditions:
-  - condition: template
-    value_template: '{% set l = state_attr(''automation.wei_nai_ji_shi_qi'',''last_triggered'') %}{% set r = state_attr(''automation.wei_nai_shi_jian_ti_xing'',''last_triggered'') %}{% if not l %}false{% else %}{% set mins
-      = (now() - l).total_seconds() / 60 %}{{ mins >= 180 and now().hour >= 7 and now().hour < 22 and (r is none or r < l or (now() - r).total_seconds() >= 2400) }}{% endif %}'
-  description: 距上次喂奶超过 3 小时、且在 07:00-22:00 时，用客厅家庭屏播报提醒（夜里不响，避免吵醒宝宝）
-  id: 'baby_reminder'
-  max_exceeded: silent
-  mode: single
-  triggers:
-  - minutes: /5
-    trigger: time_pattern
-- id: 'baby_query'
-  alias: 答复上次喂养时间
-  triggers:
-  - trigger: state
-    entity_id:
-    - event.xiaomi_cn_YOUR_HUB_DEVICE_ID_hub1_virtual_event_e_4_1
-  conditions: []
+    - condition: template
+      value_template: >-
+        {% set t = state_attr('sensor.xiaomi_oh2p_d795_conversation','content') or '' %}
+        {{ ('奶' in t or '毫升' in t or 'ml' in (t|lower))
+           and not (('什么时候' in t) or ('多久' in t) or ('几点' in t)
+                    or ('上次' in t) or ('？' in t) or ('?' in t)) }}
   actions:
-  - variables:
-      nm: '{% set ts = trigger.to_state %}{{ (ts.attributes.get(''事件名称'','''') | trim) if ts is not none else '''' }}'
-  - condition: template
-    value_template: '{{ ''询问上次喂养时间'' in nm }}'
-  - action: todo.get_items
-    target:
-      entity_id: todo.bao_bao_ji_lu
-    response_variable: r
-  - variables:
-      feed: '{% set it = r[''todo.bao_bao_ji_lu''][''items''] %}{% set ns = namespace(best='''') %}{% for x in it %}{% if ''🍼'' in x[''summary''] %}{% set p = x[''summary''][:11] %}{% if p > ns.best %}{% set ns.best = p %}{%
-        endif %}{% endif %}{% endfor %}{{ ns.best }}'
-      say: '{% set b = feed %}{% if not b %}还没有喂奶记录。{% else %}{% set t = now().replace(month=b[0:2]|int, day=b[3:5]|int, hour=b[6:8]|int, minute=b[9:11]|int, second=0, microsecond=0) %}{% if t > now() %}{% set t = t.replace(year=t.year-1)
-        %}{% endif %}{% set mins = ((now()-t).total_seconds()//60)|int %}{% set today = now().strftime(''%m-%d'') %}{% set yday = (now()-timedelta(days=1)).strftime(''%m-%d'') %}{% set when = (''今天 '' if b[:5]==today else
-        (''昨天 '' if b[:5]==yday else b[:5]+'' '')) + b[6:11] %}上次喂奶是{{ when }}，距现在{{ (mins//60)|int }}小时{{ (mins%60)|int }}分钟。{% endif %}'
-      target: '{% if ''客厅'' in nm %}notify.xiaomi_cn_YOUR_HOME_SCREEN_ID_x8f_play_text_a_7_3{% elif ''主卧'' in nm %}notify.xiaomi_cn_YOUR_ROOM1_PANEL_ID_86v1_play_text_a_5_3{% elif ''北次卧'' in nm %}notify.xiaomi_cn_YOUR_ROOM2_PANEL_ID_86v1_play_text_a_5_3{%
-        elif ''南次卧'' in nm %}notify.xiaomi_cn_YOUR_ROOM3_PANEL_ID_86v1_play_text_a_5_3{% else %}[notify.xiaomi_cn_YOUR_ROOM2_PANEL_ID_86v1_play_text_a_5_3, notify.xiaomi_cn_YOUR_ROOM3_PANEL_ID_86v1_play_text_a_5_3]{% endif %}'
-  - action: notify.send_message
-    target:
-      entity_id: '{{ target }}'
-    data:
-      message: '{{ say }}'
-    continue_on_error: true
-  - action: logbook.log
-    data:
-      name: 喂养时间查询
-      message: '{{ nm }} → {{ say }}'
+    - action: logbook.log
+      data:
+        name: 喂奶计时
+        message: "{{ now().strftime('%m-%d %H:%M') }} 更新上次喂奶"
+
+- id: 'baby_feed_reminder'
+  alias: 喂奶时间提醒
+  description: 距上次喂奶超 180 分钟、且在 07:00-22:00、距上次提醒超 40 分钟 → 音箱主动播报
   mode: single
+  max_exceeded: silent
+  trigger:
+    # 每小时整点检查一次（原来每 5 分钟检查、满 40 分钟就重复播报，太吵）
+    - trigger: time_pattern
+      minutes: '0'
+  conditions:
+    - condition: template
+      value_template: >-
+        {% set l = state_attr('input_datetime.last_feed','timestamp') %}
+        {% set r = state_attr('automation.wei_nai_shi_jian_ti_xing','last_triggered') %}
+        {% if l is none %}false
+        {% else %}
+          {% set mins = (now().timestamp() - l) / 60 %}
+          {{ mins >= 180 and 8 <= now().hour < 20
+             and (r is none or (now() - r).total_seconds() >= 3600) }}
+        {% endif %}
+  actions:
+    - variables:
+        m: >-
+          {% set l = state_attr('input_datetime.last_feed','timestamp') %}
+          {{ (((now().timestamp() - l) // 60) | int) if l else 0 }}
+        line: >-
+          提醒一下，宝宝该喂奶了。距上次喂奶已经 {% if m < 60 %}{{ m }} 分钟{% else %}{{ (m // 60) | int }} 小时 {{ (m % 60) | int }} 分钟{% endif %}。
+    - action: media_player.volume_mute
+      target:
+        entity_id: media_player.xiaomi_oh2p_d795_play_control_2
+      data:
+        is_volume_muted: false
+      continue_on_error: true
+    - action: text.set_value
+      target:
+        entity_id: text.xiaomi_oh2p_d795_play_text_2
+      data:
+        value: "{{ line }}"
+      continue_on_error: true
+    - action: logbook.log
+      data:
+        name: 喂奶提醒
+        message: "{{ line }}"
+
+- id: 'baby_feed_query'
+  alias: 小爱查询回答
+  description: 用户问喂奶 / 体温 / 体重 / 身高 → 由音箱播报记录里的答案（小爱自带模型不会读记录）
+  mode: queued
+  max: 10
+  trigger:
+    # 盯住 timestamp 属性：每次新对话必评估（模板触发器在内容重复时会漏）
+    - trigger: state
+      entity_id: sensor.xiaomi_oh2p_d795_conversation
+      attribute: timestamp
+      for: '00:00:00'
+  conditions:
+    - condition: template
+      alias: 新鲜且未处理过
+      value_template: >-
+        {% set ts = state_attr('sensor.xiaomi_oh2p_d795_conversation','timestamp') %}
+        {% set last = state_attr('automation.xiao_ai_cha_xun_hui_da','last_triggered') %}
+        {{ ts not in [none,'','unknown','unavailable']
+           and (now() - as_datetime(ts) < timedelta(minutes=3))
+           and (last is none or as_datetime(ts) > last) }}
+    - condition: template
+      alias: 是问句并且在问宝宝的事
+      value_template: >-
+        {% set t = state_attr('sensor.xiaomi_oh2p_d795_conversation','content') or '' %}
+        {% set q = ('什么时候' in t) or ('啥时候' in t) or ('时间' in t) or ('多久' in t)
+                   or ('几点' in t) or ('上次' in t) or ('多少' in t) or ('几次' in t)
+                   or ('几回' in t) or ('多重' in t) or ('多高' in t)
+                   or ('吗' in t) or ('呢' in t) or ('？' in t) or ('?' in t) %}
+        {% set f = ('奶' in t) or ('喂' in t) or ('吃' in t) or ('味' in t) or ('喝' in t)
+                   or ('体温' in t) or ('温度' in t) or ('发烧' in t)
+                   or ('体重' in t) or ('多重' in t) or ('斤' in t) or ('公斤' in t)
+                   or ('身高' in t) or ('多高' in t) or ('厘米' in t) or ('公分' in t)
+                   or ('尿' in t) or ('便' in t) or ('臭臭' in t) or ('拉' in t)
+                   or ('睡' in t) or ('醒' in t) or ('吐' in t) or ('宝宝' in t)
+           or ('泵' in t) or ('吸' in t) or ('挤' in t) %}
+        {{ q and f }}
+  actions:
+    - action: rest_command.baby_feishu_ask
+      continue_on_error: true
+      alias: 查飞书（以飞书数据为准）
+      data:
+        payload: "{{ {'text': state_attr('sensor.xiaomi_oh2p_d795_conversation','content') or ''} | tojson }}"
+
+- id: baby_feishu_push
+  alias: 飞书记录回灌（Webhook）
+  description: 飞书多维表格通过工作流把新记录推给 HA，回写"上次"基准，让小爱播报以飞书为准
+  trigger:
+    - platform: webhook
+      webhook_id: baby_feishu_record
+      allowed_methods: [POST]
+      local_only: false
+  mode: queued
+  max: 10
+  variables:
+    kind: "{{ trigger.json.type | default('') }}"
+    when: "{{ trigger.json.time | default('') }}"
+  action:
+    - choose:
+        - conditions: "{{ kind == '喂奶' }}"
+          sequence:
+            - service: input_datetime.set_datetime
+              target:
+                entity_id: input_datetime.last_feed
+              data:
+                datetime: "{{ when }}"
+            - service: input_number.set_value
+              target:
+                entity_id: input_number.last_feed_amt
+              data:
+                value: "{{ trigger.json.amt | default(0) | float(0) }}"
+        - conditions: "{{ kind == '体温' }}"
+          sequence:
+            - service: input_number.set_value
+              target:
+                entity_id: input_number.last_temp
+              data:
+                value: "{{ trigger.json.value | default(0) | float(0) }}"
+        - conditions: "{{ kind == '体重' }}"
+          sequence:
+            - service: input_number.set_value
+              target:
+                entity_id: input_number.last_weight
+              data:
+                value: "{{ trigger.json.value | default(0) | float(0) }}"
+        - conditions: "{{ kind == '身高' }}"
+          sequence:
+            - service: input_number.set_value
+              target:
+                entity_id: input_number.last_height
+              data:
+                value: "{{ trigger.json.value | default(0) | float(0) }}"
+    - service: logbook.log
+      data:
+        name: 飞书回灌
+        entity_id: input_datetime.last_feed
+        message: "{{ kind }} {{ when }} -> {{ trigger.json | to_json }}"
+
+- id: baby_answer_speak
+  alias: 飞书回答播报
+  description: 飞书桥查到答案后回调，由音箱播报
+  trigger:
+    - platform: webhook
+      webhook_id: baby_answer
+      allowed_methods: [POST]
+      local_only: false
+  mode: queued
+  max: 5
+  actions:
+    - action: media_player.volume_mute
+      target:
+        entity_id: media_player.xiaomi_oh2p_d795_play_control_2
+      data:
+        is_volume_muted: false
+      continue_on_error: true
+    - action: text.set_value
+      target:
+        entity_id: text.xiaomi_oh2p_d795_play_text_2
+      data:
+        value: "{{ trigger.json.text }}"
+      continue_on_error: true
+    - action: logbook.log
+      data:
+        name: 查询回答
+        message: "{{ trigger.json.text }}"
+
+- id: baby_warn_speak
+  alias: 记录失败播报
+  description: 写飞书重试两次仍失败时出声
+  trigger:
+    - platform: webhook
+      webhook_id: baby_warn
+      allowed_methods: [POST]
+      local_only: false
+  mode: queued
+  max: 5
+  actions:
+    - action: text.set_value
+      target:
+        entity_id: text.xiaomi_oh2p_d795_play_text_2
+      data:
+        value: "{{ trigger.json.text }}"
+      continue_on_error: true
+
+- id: 'baby_boot_clear'
+  alias: 启动清缓冲
+  description: HA 启动时清空对话缓冲与最近听到，避免重放旧句子
+  mode: single
+  trigger:
+    - trigger: homeassistant
+      event: start
+  actions:
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.conv_buffer
+      data:
+        value: ""
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.last_heard
+      data:
+        value: ""

@@ -349,7 +349,7 @@ def answer(text):
         rows_ = [x for x in rs if x.get('类型') == '体温' and x.get('体温(℃)')]
         if not rows_:
             return '还没有体温记录。'
-        rows_.sort(key=lambda x: to_dt(x['记录时间' ]))
+        rows_.sort(key=lambda x: to_dt(x['记录时间']))
         x = rows_[-1]
         return f"上次体温是{x['体温(℃)']}度，{to_dt(x['记录时间']):%m月%d日%H点%M分}。"
 
