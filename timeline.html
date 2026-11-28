@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>悦悦 · 喂养睡眠时间轴</title>
+<style>
+  :root {
+    --ink: #26302b;
+    --muted: #7d8a83;
+    --line: #e6e9e6;
+    --card: #ffffff;
+    --sleep: #74bf95;
+    --feed: #ef8b5c;
+    --poop: #5f9bd0;
+    --pee: #a9c8e8;
+    --pump: #9b7fc4;
+    --other: #cdbf9c;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; background: #f5f7f5; color: var(--ink); }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+                 "Microsoft YaHei", system-ui, sans-serif;
+    padding: 14px 14px 20px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(20, 30, 25, .04);
+    padding: 14px 14px 10px;
+    max-width: 1180px;
+    margin: 0 auto;
+  }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 16px; }
+  h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: .2px; }
+  .sub { font-size: 12px; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #4d5a53; }
+  .dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+  .band { width: 16px; height: 8px; border-radius: 2px; display: inline-block; }
+
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .seg button {
+    appearance: none; border: 0; background: #fff; color: #55625a;
+    font-size: 12px; padding: 6px 10px; cursor: pointer; font-family: inherit;
+  }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: #eef5f0; color: #2c6b47; font-weight: 600; }
+  .btn {
+    appearance: none; border: 1px solid var(--line); background: #fff; color: #3c4842;
+    border-radius: 9px; padding: 6px 12px; font-size: 12px; cursor: pointer; font-family: inherit;
+  }
+  .btn:active { background: #f2f4f2; }
+  .status { font-size: 12px; color: var(--muted); }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eaf5ee; color: #2c6b47; }
+  .summary { font-size: 12.5px; color: #55625a; margin: 2px 0 8px; }
+  .summary b { font-weight: 600; color: #26302b; }
+
+  .wrap { position: relative; width: 100%; }
+  canvas { display: block; width: 100%; border-radius: 10px; touch-action: pan-y; }
+  #tip {
+    position: absolute; pointer-events: none; opacity: 0; transform: translate(-50%, -120%);
+    background: rgba(32, 40, 36, .92); color: #fff; font-size: 12px; line-height: 1.45;
+    padding: 6px 9px; border-radius: 8px; white-space: nowrap; transition: opacity .08s;
+    z-index: 3;
+  }
+  .err { color: #b4513f; font-size: 12px; margin: 6px 0 0; }
+  footer { text-align: center; font-size: 11.5px; color: #9aa69f; margin-top: 10px; }
+  @media (max-width: 640px) {
+    body { padding: 8px 8px 14px; }
+    .card { padding: 10px 10px 6px; border-radius: 12px; }
+    h1 { font-size: 15px; }
+    .legend { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="card">
+  <header>
+    <h1>悦悦 · 喂养 / 睡眠时间轴</h1>
+    <div class="sub" id="range">近 30 天</div>
+    <div class="legend">
+      <span><i class="band" style="background:var(--sleep)"></i>睡眠</span>
+      <span><i class="dot" style="background:var(--feed)"></i>喂奶</span>
+      <span><i class="dot" style="background:var(--poop)"></i>便便</span>
+      <span><i class="dot" style="background:var(--pee)"></i>尿尿</span>
+      <span><i class="dot" style="background:var(--pump)"></i>泵奶</span>
+      <span><i class="dot" style="background:var(--other)"></i>辅食/喝水</span>
+    </div>
+  </header>
+
+  <div class="bar">
+    <div class="seg" id="days">
+      <button data-days="7">7 天</button>
+      <button data-days="14">14 天</button>
+      <button data-days="30">30 天</button>
+    </div>
+    <button class="btn" id="refresh">手动刷新</button>
+    <span class="status" id="status">加载中…</span>
+    <span class="pill" id="openpill" hidden></span>
+  </div>
+
+  <div class="summary" id="summary"></div>
+
+  <div class="wrap">
+    <canvas id="c"></canvas>
+    <div id="tip"></div>
+  </div>
+  <p class="err" id="err" hidden></p>
+</div>
+<footer>数据来自飞书 Base · 每 2 分钟自动刷新</footer>
+
+<script>
+const DAY_MS = 86400000;
+const COLORS = {
+  '睡眠': '#74bf95',
+  '喂奶': '#ef8b5c',
+  '便便': '#5f9bd0',
+  '尿尿': '#a9c8e8',
+  '泵奶': '#9b7fc4',
+  '辅食': '#cdbf9c',
+  '喝水': '#7fc0bd',
+  '吐奶': '#c9a0a0',
+  '体温': '#d8b45c',
+};
+const AUTO_MS = 120000;
+
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+const tip = document.getElementById('tip');
+const statusEl = document.getElementById('status');
+const summaryEl = document.getElementById('summary');
+const openPill = document.getElementById('openpill');
+const errEl = document.getElementById('err');
+
+let days = window.innerWidth < 640 ? 7 : 30;
+let payload = null;
+let hits = [];
+let loading = false;
+
+function pad(n) { return String(n).padStart(2, '0'); }
+function hhmm(d) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function md(d) { return pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+
+function parse(s) { return s ? new Date(s) : null; }
+
+async function load(manual) {
+  document.getElementById("range").textContent = "近 " + days + " 天";
+  if (loading) return;
+  loading = true;
+  statusEl.textContent = manual ? '刷新中…' : '加载中…';
+  try {
+    const r = await fetch('/timeline?days=' + days, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    payload = await r.json();
+    errEl.hidden = true;
+    draw();
+    statusEl.textContent = '上次更新 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  } catch (e) {
+    errEl.hidden = false;
+    errEl.textContent = '取数失败：' + e.message + '（仍显示上一版）';
+    statusEl.textContent = '刷新失败';
+  } finally {
+    loading = false;
+  }
+}
+
+function layout() {
+  const W = c.parentElement.clientWidth;
+  const H = Math.max(430, Math.min(760, Math.round(W * (days <= 7 ? 0.95 : 0.72))));
+  const dpr = window.devicePixelRatio || 1;
+  c.style.height = H + 'px';
+  c.width = Math.round(W * dpr);
+  c.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { W, H };
+}
+
+function draw() {
+  if (!payload) return;
+  const { W, H } = layout();
+  const L = 46, R = 14, T = 8, B = 26;
+  const pw = W - L - R, ph = H - T - B;
+  const n = payload.days;
+  const colW = pw / n;
+  hits = [];
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, H);
+
+  const d0 = new Date(payload.from + 'T00:00:00');
+  const dayLabel = i => { const d = new Date(d0.getTime() + i * DAY_MS); return md(d); };
+  const yOf = hf => T + (hf / 24) * ph;
+  const xOf = i => L + i * colW;
+
+  // 夜间底色：22:00–07:00
+  for (let i = 0; i < n; i++) {
+    ctx.fillStyle = 'rgba(232, 213, 226, 0.42)';
+    ctx.fillRect(xOf(i) + 1, yOf(0), colW - 2, yOf(7) - yOf(0));
+    ctx.fillRect(xOf(i) + 1, yOf(22), colW - 2, yOf(24) - yOf(22));
+  }
+
+  // 小时网格 + 左侧刻度
+  ctx.strokeStyle = '#eceff0';
+  ctx.lineWidth = 1;
+  ctx.font = '10px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillStyle = '#8b968f';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let h = 0; h <= 24; h += (ph > 360 ? 2 : 3)) {
+    const y = yOf(h) + 0.5;
+    ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke();
+    if (h < 24) ctx.fillText(pad(h) + ':00', L - 6, y);
+  }
+  // 每天分割线
+  ctx.strokeStyle = '#f2f4f3';
+  for (let i = 0; i <= n; i++) {
+    const x = Math.round(xOf(i)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke();
+  }
+
+  // 日期标签：按可用宽度自动抽稀，避免挤在一起
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.font = '9.5px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillStyle = '#7d8a83';
+  const step = Math.max(1, Math.ceil(34 / colW));
+  for (let i = 0; i < n; i++) {
+    if (i % step !== 0 && i !== n - 1) continue;
+    ctx.fillText(dayLabel(i), xOf(i) + colW / 2, T + ph + 7);
+  }
+  // 今天那一列描一下
+  ctx.strokeStyle = 'rgba(116, 191, 149, .55)';
+  ctx.lineWidth = 1.5;
+  const xi = xOf(n - 1);
+  ctx.beginPath(); ctx.moveTo(xi + 1, T); ctx.lineTo(xi + 1, T + ph); ctx.stroke();
+
+  // 事件
+  const events = payload.events || [];
+  const sleepOpen = events.find(e => e.kind === '睡眠' && e.open);
+
+  for (const e of events) {
+    const s = parse(e.start);
+    if (!s) continue;
+    if (e.kind === '睡眠') {
+      const en = e.end ? parse(e.end) : new Date();
+      if (en <= s) continue;
+      // 按天切段
+      let cur = new Date(s);
+      let guard = 0;
+      while (cur < en && guard++ < 40) {
+        const dayStart = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate());
+        const nextDay = new Date(dayStart.getTime() + DAY_MS);
+        const segEnd = en < nextDay ? en : nextDay;
+        const idx = Math.round((dayStart - d0) / DAY_MS);
+        if (idx >= 0 && idx < n) {
+          const h1 = (cur - dayStart) / 3600000;
+          const h2 = (segEnd - dayStart) / 3600000;
+          const x = xOf(idx) + colW * 0.18;
+          const w = colW * 0.64;
+          const y1 = yOf(h1), y2 = yOf(Math.max(h2, h1 + 0.08));
+          ctx.fillStyle = e.open ? 'rgba(116, 191, 149, .55)' : COLORS['睡眠'];
+          ctx.beginPath();
+          const r = Math.min(2, w / 3);
+          roundRect(x, y1, w, y2 - y1, r);
+          ctx.fill();
+        }
+        cur = segEnd;
+      }
+      continue;
+    }
+
+    // 点事件
+    const color = COLORS[e.kind] || '#b9c4bd';
+    const idx = Math.round((new Date(s.getFullYear(), s.getMonth(), s.getDate()) - d0) / DAY_MS);
+    if (idx < 0 || idx >= n) continue;
+    const hf = s.getHours() + s.getMinutes() / 60;
+    const cx = xOf(idx) + colW / 2;
+    const cy = yOf(hf);
+    const r = e.kind === '喂奶' ? Math.max(2.6, colW * 0.16) : Math.max(2.2, colW * 0.13);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = e.kind === '尿尿' ? .75 : .95;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    hits.push({ x: cx, y: cy, r: Math.max(8, r + 4), e });
+  }
+
+  if (sleepOpen) {
+    hits.push({ openMarker: true, e: sleepOpen });
+  }
+
+  // 汇总
+  const sl = events.filter(e => e.kind === '睡眠' && e.minutes);
+  const slMin = sl.reduce((a, e) => a + (e.minutes || 0), 0);
+  const cnt = k => events.filter(e => e.kind === k).length;
+  const ml = events.filter(e => e.kind === '喂奶').reduce((a, e) => a + (e.amt || 0), 0);
+  summaryEl.innerHTML =
+    `近 ${n} 天：睡眠 <b>${sl.length}</b> 段 / 共 <b>${Math.floor(slMin / 60)}</b> 小时 <b>${slMin % 60}</b> 分，` +
+    `喂奶 <b>${cnt('喂奶')}</b> 次${ml ? `（${Math.round(ml)} ml）` : ''}，` +
+    `便便 <b>${cnt('便便')}</b>，尿尿 <b>${cnt('尿尿')}</b>，泵奶 <b>${cnt('泵奶')}</b>`;
+  if (sleepOpen) {
+    const s = parse(sleepOpen.start);
+    openPill.hidden = false;
+    openPill.textContent = '正在睡（' + hhmm(s) + ' 开始）';
+  } else {
+    openPill.hidden = true;
+  }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+}
+
+function labelOf(e) {
+  const s = parse(e.start);
+  const t = md(s) + ' ' + hhmm(s);
+  if (e.kind === '睡眠') {
+    const en = e.end ? parse(e.end) : null;
+    return '睡眠 ' + t + (en ? ' → ' + hhmm(en) : ' → 还在睡');
+  }
+  const parts = [e.kind, t];
+  if (e.amt) parts.push(Math.round(e.amt) + ' ml');
+  if (e.side) parts.push(e.side);
+  return parts.join(' ');
+}
+
+function onMove(ev) {
+  if (!payload) return;
+  const rect = c.getBoundingClientRect();
+  const mx = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
+  const my = (ev.touches ? ev.touches[0].clientY : ev.clientY) - rect.top;
+  let best = null, bd = 1e9;
+  for (const h of hits) {
+    if (h.openMarker) continue;
+    const d = Math.hypot(h.x - mx, h.y - my);
+    if (d < h.r + 4 && d < bd) { bd = d; best = h; }
+  }
+  if (best) {
+    tip.textContent = labelOf(best.e);
+    tip.style.left = best.x + 'px';
+    tip.style.top = best.y + 'px';
+    tip.style.opacity = 1;
+  } else {
+    tip.style.opacity = 0;
+  }
+}
+
+c.addEventListener('mousemove', onMove);
+c.addEventListener('mouseleave', () => (tip.style.opacity = 0));
+c.addEventListener('touchstart', onMove, { passive: true });
+
+document.getElementById('days').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  days = +b.dataset.days;
+  document.querySelectorAll('#days button').forEach(x => x.classList.toggle('on', x === b));
+  load(true);
+});
+document.getElementById('refresh').addEventListener('click', () => load(true));
+
+let rt;
+window.addEventListener('resize', () => {
+  clearTimeout(rt);
+  rt = setTimeout(() => payload && draw(), 180);
+});
+
+document.querySelectorAll('#days button').forEach(b => b.classList.toggle('on', +b.dataset.days === days));
+document.getElementById('range').textContent = '近 ' + days + ' 天';
+load(false);
+setInterval(() => load(false), AUTO_MS);
+</script>
+</body>
+</html>

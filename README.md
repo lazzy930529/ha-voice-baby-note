@@ -73,6 +73,7 @@ HA 解析后经本地桥写进飞书多维表格，写一条：
 | F7 | 全部记录可查 | 飞书 Base（手机端也能看、能改、能导出）|
 | F8 | 可视化 | 飞书仪表盘「一周看板」，今日按 0 点切 |
 | F9 | 睡眠自动时长 | 只说「宝宝睡了」「宝宝醒了」，两头一减自动算时长并播报；忘说醒 6 小时后会问一句 |
+| F10 | 实时时间轴 | 浏览器打开 `http://<Mac IP>:8735/`，24 小时 × N 天：睡眠绿条 + 喂养/便便点，2 分钟自动刷新 |
 
 支持记录的类别：**喂奶（含侧别）/ 泵奶 / 辅食 / 喝水 / 尿尿 / 便便 / 睡眠 / 体温 / 体重 / 身高**（可扩展）。
 
@@ -186,7 +187,8 @@ curl -s http://127.0.0.1:8735/health               # {"ok": true, ...}
 | `ha/helpers.md` | 4 个 UI 模板助手的建法（小爱原话、时间戳、上次喂奶、距上次喂奶） |
 | `ha/helpers.md` | 4 个 UI 模板助手的配置 |
 | `images/architecture.png` | 架构图 |
-| `feishu_bridge.py` | **本地桥**：HA ↔ 飞书 Base，负责写记录、问答播报、数据回流 |
+| `feishu_bridge.py` | **本地桥**：HA ↔ 飞书 Base，负责写记录、问答播报、数据回流、时间轴取数 |
+| `timeline.html` | **实时时间轴页面**：桥在 `:8735/` 直接提供，手机/电脑/iPad 都能开 |
 | `diag_feishu_perm.py` | 飞书应用权限自检（逐接口打印 code / msg） |
 | `docs/小爱说话指令卡.md` | 说话指令卡（现行版本，含泵奶章节） |
 | `docs/指令卡-冰箱.html` | 冰箱图卡源文件（2480×3508），改完用 headless Chrome 重出图 |
@@ -303,7 +305,8 @@ ha-voice-baby-note/
 ├── docker-compose.yml                 # 一键部署：HA + 桥（host 网络）
 ├── bridge_config.example.json          # 桥配置模板（真实配置不进 git）
 ├── .env.example                        # 镜像源 / 时区
-├── feishu_bridge.py                   # 本地桥：HA ↔ 飞书 Base（写记录 / 问答 / 回流）
+├── feishu_bridge.py                   # 本地桥：HA ↔ 飞书 Base（写记录 / 问答 / 时间轴 / 回流）
+├── timeline.html                      # 实时时间轴页面（24 小时 × N 天）
 ├── diag_feishu_perm.py                # 飞书应用权限自检
 ├── docs/
 │   ├── 小爱说话指令卡.md                # 说话指令卡（现行）

@@ -15,6 +15,7 @@ import json
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -66,6 +67,7 @@ TABLE_FIELDS = {
     '泵奶': ['记录时间', '毫升(ml)', '侧别', '时长(分钟)', '原话', '来源'],
 }
 
+TIMELINE_FILE = HERE / 'timeline.html'
 _tok = {'v': None, 'at': 0}
 _cache = {'rows': [], 'at': 0}
 _lock = threading.Lock()
@@ -357,6 +359,45 @@ def create(payload):
     return {'ok': False, 'error': str(last_err)[:200]}
 
 
+def build_timeline(days=30):
+    """给时间轴页面取数：睡眠按段（含结束时间）、其余按时刻点。只读缓存，不压飞书。"""
+    now = dt.datetime.now()
+    try:
+        days = max(1, min(90, int(days)))
+    except Exception:
+        days = 30
+    start_date = (now - dt.timedelta(days=days - 1)).date()
+    ev = []
+    for table in TABLE_IDS:
+        for x in _table_rows(table):
+            t = to_dt(x.get('记录时间'))
+            kind = x.get('类型')
+            if not t or not kind:
+                continue
+            end = to_dt(x.get('结束时间')) if x.get('结束时间') else None
+            if kind == '睡眠':
+                if t.date() < start_date and not (end and end.date() >= start_date):
+                    continue
+                ev.append({'kind': '睡眠', 'start': t.isoformat(timespec='minutes'),
+                           'end': end.isoformat(timespec='minutes') if end else None,
+                           'minutes': int(x['时长(分钟)']) if x.get('时长(分钟)') is not None else None,
+                           'open': end is None})
+                continue
+            if t.date() < start_date or t > now + dt.timedelta(minutes=2):
+                continue
+            item = {'kind': kind, 'start': t.isoformat(timespec='minutes')}
+            amt = x.get('奶量(ml)') or x.get('毫升(ml)')
+            if amt:
+                item['amt'] = float(amt)
+            if x.get('侧别'):
+                item['side'] = x['侧别']
+            ev.append(item)
+    ev.sort(key=lambda e: e['start'])
+    return {'ok': True, 'days': days, 'from': start_date.isoformat(),
+            'to': now.date().isoformat(), 'now': now.isoformat(timespec='seconds'),
+            'events': ev}
+
+
 def answer(text):
     rs = rows()
     text = text or ''
@@ -581,7 +622,24 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
-        if self.path.startswith('/health'):
+        path = self.path.split('?')[0]
+        if path in ('/', '/timeline.html', '/index.html'):
+            try:
+                body = _html()
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except Exception as e:
+                self._send({'ok': False, 'error': str(e)[:120]}, 500)
+            return
+        if path.startswith('/timeline'):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query) if '?' in self.path else {}
+            n = (q.get('days') or ['30'])[0]
+            self._send(build_timeline(n))
+            return
+        if path.startswith('/health'):
             try:
                 rs = rows()
                 counts = {n: 0 for n in TABLE_IDS}
@@ -616,6 +674,15 @@ class H(BaseHTTPRequestHandler):
                 self._send({'ok': False}, 404)
         except Exception as e:
             self._send({'ok': False, 'error': str(e)[:200]}, 500)
+
+
+_html_cache = {'v': None}
+
+
+def _html():
+    if _html_cache['v'] is None:
+        _html_cache['v'] = TIMELINE_FILE.read_bytes()
+    return _html_cache['v']
 
 
 def warm():
