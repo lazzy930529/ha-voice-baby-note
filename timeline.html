@@ -340,7 +340,7 @@ function draw() {
   for (const d of dots) {
     const cx = xOf(d.idx) + pxd / 2;
     const cy = yOf(d.hf);
-    const r = Math.min(4.8, Math.max(2.6, pxd * 0.1));
+    const r = Math.min(3.8, Math.max(2.2, pxd * 0.085));
     ctx.globalAlpha = d.e.kind === '尿尿' ? .8 : 1;
     ctx.fillStyle = COLORS[d.e.kind] || '#b9c4bd';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
