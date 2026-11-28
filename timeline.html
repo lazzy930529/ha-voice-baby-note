@@ -65,6 +65,14 @@
   }
   .btn:active { background: #f2f4f2; }
   .status { font-size: 12px; color: var(--muted); }
+  .iconbtn {
+    margin-left: auto; width: 32px; height: 32px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 50%; color: #3c4842;
+  }
+  .iconbtn svg { display: block; }
+  .iconbtn:focus:not(:focus-visible) { outline: none; }
+  .iconbtn:active svg { transform: rotate(90deg); transition: transform .25s; }
   .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eaf5ee; color: #2c6b47; }
   .summary { font-size: 12.5px; color: #55625a; margin: 2px 0 8px; }
   .summary b { font-weight: 600; color: #26302b; }
@@ -100,10 +108,18 @@
       <button data-days="14">14 天</button>
       <button data-days="30">30 天</button>
     </div>
-    <button class="btn" id="refresh">手动刷新</button>
     <span class="status" id="status">加载中…</span>
     <span class="pill" id="zoompill" hidden></span>
     <span class="pill" id="openpill" hidden></span>
+    <button class="btn iconbtn" id="refresh" title="刷新" aria-label="刷新">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="23 4 23 10 17 10"/>
+        <polyline points="1 20 1 14 7 14"/>
+        <path d="M3.11 9a10 10 0 0 1 14.5-5.2L23 10"/>
+        <path d="M20.89 15a10 10 0 0 1-14.5 5.2L1 14"/>
+      </svg>
+    </button>
   </div>
 
   <div class="summary" id="summary"></div>
