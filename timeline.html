@@ -12,12 +12,13 @@
     --muted: #7d8a83;
     --line: #e6e9e6;
     --card: #ffffff;
-    --sleep: #74bf95;
-    --feed: #ef8b5c;
-    --poop: #5f9bd0;
-    --pee: #a9c8e8;
-    --pump: #9b7fc4;
-    --other: #cdbf9c;
+    --sleep: #a6d8bd;
+    --sleep-open: #cfe9dc;
+    --feed: #f7d894;
+    --poop: #3d7fb8;
+    --pee: #88b2da;
+    --pump: #8065b6;
+    --other: #c0a273;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; padding: 0; background: #f5f7f5; color: var(--ink); }
@@ -38,10 +39,16 @@
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 16px; }
   h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: .2px; }
   .sub { font-size: 12px; color: var(--muted); }
-  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
-  .legend span { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #4d5a53; }
-  .dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
-  .band { width: 16px; height: 8px; border-radius: 2px; display: inline-block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 8px 0 2px; }
+  .chip {
+    appearance: none; font-family: inherit; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid #eef1ef; background: #fbfcfb; color: #4d5a53;
+    font-size: 12px; padding: 4px 10px; border-radius: 999px;
+  }
+  .chip .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .chip.off { color: #b2bbb5; background: #f4f6f5; border-color: #f0f2f1; text-decoration: line-through; }
+  .chip.off .sw { background: #ccd3ce !important; }
 
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 8px; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
@@ -84,14 +91,6 @@
   <header>
     <h1>悦悦 · 喂养 / 睡眠时间轴</h1>
     <div class="sub" id="range">近 30 天</div>
-    <div class="legend">
-      <span><i class="band" style="background:var(--sleep)"></i>睡眠</span>
-      <span><i class="dot" style="background:var(--feed)"></i>喂奶</span>
-      <span><i class="dot" style="background:var(--poop)"></i>便便</span>
-      <span><i class="dot" style="background:var(--pee)"></i>尿尿</span>
-      <span><i class="dot" style="background:var(--pump)"></i>泵奶</span>
-      <span><i class="dot" style="background:var(--other)"></i>辅食/喝水</span>
-    </div>
   </header>
 
   <div class="bar">
@@ -111,6 +110,7 @@
     <canvas id="c"></canvas>
     <div id="tip"></div>
   </div>
+  <div class="legend" id="legend"></div>
   <p class="err" id="err" hidden></p>
 </div>
 <footer>数据来自飞书 Base · 每 2 分钟自动刷新</footer>
@@ -118,16 +118,28 @@
 <script>
 const DAY_MS = 86400000;
 const COLORS = {
-  '睡眠': '#74bf95',
-  '喂奶': '#ef8b5c',
-  '便便': '#5f9bd0',
-  '尿尿': '#a9c8e8',
-  '泵奶': '#9b7fc4',
-  '辅食': '#cdbf9c',
-  '喝水': '#7fc0bd',
-  '吐奶': '#c9a0a0',
-  '体温': '#d8b45c',
+  '睡眠': '#a6d8bd',
+  '睡眠未闭': '#cfe9dc',
+  '喂奶': '#f7d894',
+  '便便': '#3d7fb8',
+  '尿尿': '#88b2da',
+  '泵奶': '#8065b6',
+  '辅食': '#c0a273',
+  '喝水': '#6fb5b3',
+  '吐奶': '#b88787',
+  '体温': '#cf9f3c',
 };
+const SERIES = [
+  { kinds: ['睡眠'], key: 'sleep', name: '睡眠', shape: 'band' },
+  { kinds: ['喂奶'], key: 'feed', name: '喂奶', shape: 'band' },
+  { kinds: ['便便'], key: 'poop', name: '便便', shape: 'dot' },
+  { kinds: ['尿尿'], key: 'pee', name: '尿尿', shape: 'dot' },
+  { kinds: ['泵奶'], key: 'pump', name: '泵奶', shape: 'dot' },
+  { kinds: ['辅食', '喝水'], key: 'other', name: '辅食/喝水', shape: 'dot' },
+  { kinds: ['吐奶'], key: 'spit', name: '吐奶', shape: 'dot' },
+];
+const hidden = new Set();   // 被点掉的图例（存的 kind）
+const NO_PLOT = new Set(['体重', '身高', '体温']);  // 生长指标不进时间轴
 const AUTO_MS = 120000;
 
 const c = document.getElementById('c');
@@ -141,6 +153,7 @@ const errEl = document.getElementById('err');
 let days = window.innerWidth < 640 ? 7 : 30;
 let payload = null;
 let hits = [];
+let rects = [];
 let loading = false;
 
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -187,8 +200,11 @@ function draw() {
   const L = 46, R = 14, T = 8, B = 26;
   const pw = W - L - R, ph = H - T - B;
   const n = payload.days;
+  const gap = n <= 7 ? 10 : (n <= 14 ? 6 : 3.5);   // 每天之间留缝，色块不连成一片
   const colW = pw / n;
+  const innerW = Math.max(2, colW - gap);
   hits = [];
+  rects = [];
 
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = '#fff';
@@ -199,11 +215,20 @@ function draw() {
   const yOf = hf => T + (hf / 24) * ph;
   const xOf = i => L + i * colW;
 
-  // 夜间底色：22:00–07:00
+  // 夜间底色：22:00–07:00（与色块同宽，留出天与天的缝）
+  ctx.fillStyle = 'rgba(232, 213, 226, 0.34)';
   for (let i = 0; i < n; i++) {
-    ctx.fillStyle = 'rgba(232, 213, 226, 0.42)';
-    ctx.fillRect(xOf(i) + 1, yOf(0), colW - 2, yOf(7) - yOf(0));
-    ctx.fillRect(xOf(i) + 1, yOf(22), colW - 2, yOf(24) - yOf(22));
+    const nx = xOf(i) + gap / 2;
+    ctx.fillRect(nx, yOf(0), innerW, yOf(7) - yOf(0));
+    ctx.fillRect(nx, yOf(22), innerW, yOf(24) - yOf(22));
+  }
+
+  // 30 分钟细格：一格 = 一列（一天）× 半小时
+  ctx.strokeStyle = '#f4f6f5';
+  ctx.lineWidth = 1;
+  for (let k = 1; k < 48; k++) {
+    const y = Math.round(yOf(k / 2)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke();
   }
 
   // 小时网格 + 左侧刻度
@@ -244,54 +269,74 @@ function draw() {
   // 事件
   const events = payload.events || [];
   const sleepOpen = events.find(e => e.kind === '睡眠' && e.open);
+  const FEED_H = 0.5;                       // 喂奶色块占一格（30 分钟）
+
+  function addBlock(i, h1, h2, color, e) {
+    const x = xOf(i) + gap / 2;
+    const w = innerW;
+    const y1 = yOf(h1);
+    const y2 = yOf(Math.min(24, Math.max(h2, h1 + 0.05)));
+    const hh = Math.max(2, y2 - y1);
+    ctx.beginPath();
+    roundRect(x, y1, w, hh, Math.min(4, w / 2));
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, .8)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    rects.push({ x, y: y1, w, h: hh, e });
+  }
+
+  const idxOf = d => Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - d0) / DAY_MS);
+  const dots = [];
 
   for (const e of events) {
+    if (hidden.has(e.kind) || NO_PLOT.has(e.kind)) continue;
     const s = parse(e.start);
     if (!s) continue;
+
     if (e.kind === '睡眠') {
       const en = e.end ? parse(e.end) : new Date();
       if (en <= s) continue;
-      // 按天切段
-      let cur = new Date(s);
-      let guard = 0;
+      let cur = new Date(s), guard = 0;
       while (cur < en && guard++ < 40) {
         const dayStart = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate());
         const nextDay = new Date(dayStart.getTime() + DAY_MS);
         const segEnd = en < nextDay ? en : nextDay;
-        const idx = Math.round((dayStart - d0) / DAY_MS);
+        const idx = idxOf(cur);
         if (idx >= 0 && idx < n) {
-          const h1 = (cur - dayStart) / 3600000;
-          const h2 = (segEnd - dayStart) / 3600000;
-          const x = xOf(idx) + colW * 0.18;
-          const w = colW * 0.64;
-          const y1 = yOf(h1), y2 = yOf(Math.max(h2, h1 + 0.08));
-          ctx.fillStyle = e.open ? 'rgba(116, 191, 149, .55)' : COLORS['睡眠'];
-          ctx.beginPath();
-          const r = Math.min(2, w / 3);
-          roundRect(x, y1, w, y2 - y1, r);
-          ctx.fill();
+          addBlock(idx, (cur - dayStart) / 3600000, (segEnd - dayStart) / 3600000,
+                   e.open ? COLORS['睡眠未闭'] : COLORS['睡眠'], e);
         }
         cur = segEnd;
       }
       continue;
     }
 
-    // 点事件
-    const color = COLORS[e.kind] || '#b9c4bd';
-    const idx = Math.round((new Date(s.getFullYear(), s.getMonth(), s.getDate()) - d0) / DAY_MS);
+    const idx = idxOf(s);
     if (idx < 0 || idx >= n) continue;
     const hf = s.getHours() + s.getMinutes() / 60;
-    const cx = xOf(idx) + colW / 2;
-    const cy = yOf(hf);
-    const r = e.kind === '喂奶' ? Math.max(2.6, colW * 0.16) : Math.max(2.2, colW * 0.13);
-    ctx.fillStyle = color;
-    ctx.globalAlpha = e.kind === '尿尿' ? .75 : .95;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
 
-    hits.push({ x: cx, y: cy, r: Math.max(8, r + 4), e });
+    if (e.kind === '喂奶') {
+      addBlock(idx, hf, hf + FEED_H, COLORS['喂奶'], e);
+    } else {
+      dots.push({ idx, hf, e });
+    }
+  }
+
+  // 散点画在色块上面：尿尿 / 便便 / 泵奶 / 辅食 / 喝水
+  for (const d of dots) {
+    const cx = xOf(d.idx) + colW / 2;
+    const cy = yOf(d.hf);
+    const r = Math.min(6.5, Math.max(2.6, colW * 0.18));
+    ctx.globalAlpha = d.e.kind === '尿尿' ? .8 : 1;
+    ctx.fillStyle = COLORS[d.e.kind] || '#b9c4bd';
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = 'rgba(255, 255, 255, .9)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    hits.push({ x: cx, y: cy, r: Math.max(6, r + 4), e: d.e });
   }
 
   if (sleepOpen) {
@@ -313,6 +358,26 @@ function draw() {
     openPill.textContent = '正在睡（' + hhmm(s) + ' 开始）';
   } else {
     openPill.hidden = true;
+  }
+}
+
+function buildLegend() {
+  const el = document.getElementById('legend');
+  el.innerHTML = '';
+  for (const s of SERIES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    const isOff = s.kinds.every(k => hidden.has(k));
+    b.className = 'chip' + (isOff ? ' off' : '');
+    b.innerHTML = '<i class="sw" style="background:' + COLORS[s.kinds[0]] + '"></i>' + s.name;
+    b.addEventListener('click', () => {
+      const nowOff = s.kinds.every(k => hidden.has(k));
+      if (nowOff) s.kinds.forEach(k => hidden.delete(k));
+      else s.kinds.forEach(k => hidden.add(k));
+      b.classList.toggle('off', !nowOff);
+      draw();
+    });
+    el.appendChild(b);
   }
 }
 
@@ -348,6 +413,15 @@ function onMove(ev) {
     const d = Math.hypot(h.x - mx, h.y - my);
     if (d < h.r + 4 && d < bd) { bd = d; best = h; }
   }
+  if (!best) {
+    for (let k = rects.length - 1; k >= 0; k--) {
+      const r = rects[k];
+      if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
+        best = { x: r.x + r.w / 2, y: r.y + Math.min(18, r.h / 2), e: r.e };
+        break;
+      }
+    }
+  }
   if (best) {
     tip.textContent = labelOf(best.e);
     tip.style.left = best.x + 'px';
@@ -379,6 +453,7 @@ window.addEventListener('resize', () => {
 
 document.querySelectorAll('#days button').forEach(b => b.classList.toggle('on', +b.dataset.days === days));
 document.getElementById('range').textContent = '近 ' + days + ' 天';
+buildLegend();
 load(false);
 setInterval(() => load(false), AUTO_MS);
 </script>
