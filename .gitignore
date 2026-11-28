@@ -25,3 +25,6 @@ Thumbs.db
 # 生成物
 __pycache__/
 *.pyc
+
+# 归档目录（不进 git）
+archive/
