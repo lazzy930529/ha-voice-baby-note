@@ -3,8 +3,15 @@ secrets.yaml
 *.cred
 /.storage/
 
+# 个人数据（宝宝记录导出）
+*.xlsx
+
 # 日志
 *.log
+
+# 备份文件
+*.bak*
+*.orig
 
 # 临时文件
 *.tmp
