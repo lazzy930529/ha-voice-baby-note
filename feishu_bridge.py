@@ -372,6 +372,8 @@ def build_timeline(days=30):
         for x in _table_rows(table):
             t = to_dt(x.get('记录时间'))
             kind = x.get('类型')
+            if not kind and x.get('表') == '泵奶':
+                kind = '泵奶'          # 泵奶表没有「类型」字段，按表名补齐
             if not t or not kind:
                 continue
             end = to_dt(x.get('结束时间')) if x.get('结束时间') else None
@@ -667,7 +669,9 @@ class H(BaseHTTPRequestHandler):
             if self.path.startswith('/record'):
                 self._send(create(body))
             elif self.path.startswith('/ask'):
-                ans = answer(body.get('text', ''))
+                q = body.get('text', '')
+                ans = answer(q)
+                print(f'问：{q} → {ans}', flush=True)
                 ha_webhook('baby_answer', {'text': ans})
                 self._send({'ok': True, 'answer': ans})
             else:
