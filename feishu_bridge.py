@@ -62,7 +62,7 @@ KIND_TABLE = {'喂奶': '喂养', '吐奶': '喂养', '辅食': '喂养', '喝�
 TABLE_FIELDS = {
     '喂养': ['记录时间', '类型', '奶量(ml)', '时长(分钟)', '侧别', '水量(ml)', '原话', '来源'],
     '排泄': ['记录时间', '类型', '原话', '来源'],
-    '睡眠': ['记录时间', '类型', '结束时间', '时长(分钟)', '原话', '来源'],
+    '睡眠': ['记录时间', '类型', '结束时间', '原话', '来源'],
     '生长': ['记录时间', '类型', '体温(℃)', '体重(kg)', '身高(cm)', '原话', '来源'],
     '泵奶': ['记录时间', '毫升(ml)', '侧别', '时长(分钟)', '原话', '来源'],
 }
@@ -302,7 +302,7 @@ def close_sleep(payload):
         return {'ok': True, 'closed': False, 'reason': f'跨度 {mins} 分钟，超过上限，未闭合'}
     tid = TABLE_IDS['睡眠']
     r = api('PUT', f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records/{op["record_id"]}',
-            {'fields': {'结束时间': to_ms(end), '时长(分钟)': mins}})
+            {'fields': {'结束时间': to_ms(end)}})   # 时长由飞书公式自动算
     if r.get('code') != 0:
         ha_webhook('baby_warn', {'text': '这次睡眠时长没算上，请再说一遍「宝宝醒了」。'})
         return {'ok': False, 'error': str(r)[:200]}
@@ -340,7 +340,7 @@ def create(payload):
             f['体重(kg)'] = float(payload['value'])
         elif kind == '身高':
             f['身高(cm)'] = float(payload['value'])
-    if payload.get('minutes'):
+    if payload.get('minutes') and tname != '睡眠':   # 睡眠时长是飞书公式列，不写
         f['时长(分钟)'] = int(payload['minutes'])
     if payload.get('side'):
         f['侧别'] = payload['side']
