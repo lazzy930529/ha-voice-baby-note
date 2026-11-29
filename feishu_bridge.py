@@ -93,16 +93,32 @@ def token():
         return _tok['v']
 
 
+TOKEN_BAD = (99991663, 99991661, 99991664, 99991668, 20005)
+
+
 def api(method, path, data=None, timeout=12):
-    """飞书返回 4xx 时把错误体也解析出来，便于日志和播报里看到真实原因。"""
-    try:
-        return _req(f'https://open.feishu.cn/open-apis{path}', data,
-                    {'Authorization': f'Bearer {token()}'}, timeout=timeout, method=method)
-    except urllib.error.HTTPError as e:
+    """飞书返回 4xx 时把错误体也解析出来，便于日志和播报里看到真实原因。
+
+    token 被飞书判无效时，丢掉缓存重取一次再重试（否则会一直用死 token）。
+    """
+    r = {'code': -1, 'msg': 'no attempt'}
+    for attempt in range(2):
         try:
-            return json.loads(e.read())
-        except Exception:
-            return {'code': -1, 'msg': f'HTTP {e.code}'}
+            r = _req(f'https://open.feishu.cn/open-apis{path}', data,
+                     {'Authorization': f'Bearer {token()}'}, timeout=timeout, method=method)
+        except urllib.error.HTTPError as e:
+            try:
+                r = json.loads(e.read())
+            except Exception:
+                r = {'code': -1, 'msg': f'HTTP {e.code}'}
+        except Exception as e:
+            r = {'code': -1, 'msg': str(e)[:120]}
+        if r.get('code') in TOKEN_BAD and attempt == 0:
+            _tok['v'] = None
+            print('token 失效，重取后重试', r.get('code'), flush=True)
+            continue
+        return r
+    return r
 
 
 def ha_webhook(hook, payload):
@@ -146,7 +162,7 @@ def _read_table(name, tid):
                 continue
             if r.get('code') != 0:
                 print(f'读表失败 {name} {r}', flush=True)
-                return []
+                return None
             items = (r.get('data') or {}).get('items') or []
             break
         except Exception as e:
@@ -180,9 +196,13 @@ def _store(name, rs):
 
 
 def _refresh_one(name):
-    """单表刷新失败（网络抖动）不覆盖旧缓存，也不拖垮其他表。"""
+    """单表刷新失败（网络抖动/权限/token）不覆盖旧缓存，也不拖垮其他表。"""
     try:
-        _store(name, _read_table(name, TABLE_IDS[name]))
+        rs = _read_table(name, TABLE_IDS[name])
+        if rs is None:
+            print('保留旧缓存', name, flush=True)
+            return
+        _store(name, rs)
     except Exception as e:
         print('刷新失败', name, str(e)[:80], flush=True)
 
