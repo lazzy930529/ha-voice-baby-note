@@ -80,11 +80,17 @@
   .wrap { position: relative; width: 100%; overflow: hidden; touch-action: none; }
   canvas { display: block; width: 100%; border-radius: 10px; touch-action: none; }
   #tip {
-    position: absolute; pointer-events: none; opacity: 0; transform: translate(-50%, -120%);
-    background: rgba(32, 40, 36, .92); color: #fff; font-size: 12px; line-height: 1.45;
-    padding: 6px 9px; border-radius: 8px; white-space: nowrap; transition: opacity .08s;
+    position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0;
+    transform: translate(-50%, -100%);
+    background: rgba(30, 38, 34, .94); color: #fff; font-size: 12px; line-height: 1.5;
+    padding: 7px 10px; border-radius: 9px; white-space: normal; word-break: break-word;
+    width: max-content; max-width: 220px; box-shadow: 0 4px 14px rgba(0, 0, 0, .14); transition: opacity .1s;
     z-index: 3;
   }
+  #tip.below { transform: translate(-50%, 0); }
+  #tip .t1 { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  #tip .t1 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  #tip .t2 { color: rgba(255, 255, 255, .82); margin-top: 2px; }
   .err { color: #b4513f; font-size: 12px; margin: 6px 0 0; }
   footer { text-align: center; font-size: 11.5px; color: #9aa69f; margin-top: 10px; }
   @media (max-width: 640px) {
@@ -447,30 +453,43 @@ function roundRect(x, y, w, h, r) {
   ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
 }
 
-function labelOf(e) {
-  const s = parse(e.start);
-  const t = md(s) + ' ' + hhmm(s);
+function spanText(mins) {
+  if (mins == null) return '';
+  if (mins < 60) return mins + ' 分钟';
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return m ? h + ' 小时 ' + m + ' 分' : h + ' 小时';
+}
+
+function tipHTML(e) {
+  const color = COLORS[e.kind] || '#9aa69f';
+  const st = parse(e.start);
+  let line1, line2;
   if (e.kind === '睡眠') {
     const en = e.end ? parse(e.end) : null;
-    return '睡眠 ' + t + (en ? ' → ' + hhmm(en) : ' → 还在睡');
+    line1 = hhmm(st) + ' → ' + (en ? hhmm(en) : '还在睡');
+    const mins = e.minutes != null ? Math.round(e.minutes)
+               : (e.open && payload.now ? Math.round((parse(payload.now) - st) / 60000) : null);
+    line2 = '睡眠' + (mins ? ' · ' + spanText(mins) : '');
+  } else {
+    line1 = hhmm(st);
+    const bits = [e.kind];
+    if (e.amt) bits.push(Math.round(e.amt) + ' ml');
+    if (e.side) bits.push(e.side);
+    if (e.minutes) bits.push(e.minutes + ' 分钟');
+    line2 = bits.join(' · ');
   }
-  const parts = [e.kind, t];
-  if (e.amt) parts.push(Math.round(e.amt) + ' ml');
-  if (e.side) parts.push(e.side);
-  return parts.join(' ');
+  return '<div class="t1"><span class="dot" style="background:' + color + '"></span>'
+       + line1 + '</div>' + '<div class="t2">' + line2 + '</div>';
 }
 
 function hideTip() { tip.style.opacity = 0; }
 
-function onMove(ev) {
-  if (!payload) return;
-  const r = wrap.getBoundingClientRect();
-  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+function hitAt(mx, my) {
   let best = null, bd = 1e9;
   for (const h of hits) {
     if (h.openMarker) continue;
     const d = Math.hypot(h.x - mx, h.y - my);
-    if (d < h.r + 4 && d < bd) { bd = d; best = h; }
+    if (d < h.r + 6 && d < bd) { bd = d; best = h; }
   }
   if (!best) {
     for (let k = rects.length - 1; k >= 0; k--) {
@@ -481,14 +500,32 @@ function onMove(ev) {
       }
     }
   }
-  if (best) {
-    tip.textContent = labelOf(best.e);
-    tip.style.left = best.x + 'px';
-    tip.style.top = best.y + 'px';
-    tip.style.opacity = 1;
-  } else {
-    hideTip();
-  }
+  return best;
+}
+
+function showAt(mx, my) {
+  const best = hitAt(mx, my);
+  if (best) showTip(best); else hideTip();
+}
+
+function onMove(ev) {
+  if (!payload) return;
+  const r = wrap.getBoundingClientRect();
+  showAt(ev.clientX - r.left, ev.clientY - r.top);
+}
+
+function showTip(best) {
+  tip.innerHTML = tipHTML(best.e);
+  const ww = wrap.clientWidth, wh = wrap.clientHeight;
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  const px = clamp(best.x, 8 + tw / 2, ww - 8 - tw / 2);
+  let py = best.y - 12, below = false;
+  if (py - th < 4) { below = true; py = best.y + 14; }
+  if (below && py + th > wh - 4) { below = false; py = Math.max(th + 4, best.y - 12); }
+  tip.classList.toggle('below', below);
+  tip.style.left = px + 'px';
+  tip.style.top = py + 'px';
+  tip.style.opacity = 1;
 }
 
 // 以某个屏幕点为锚点改视窗
@@ -567,9 +604,18 @@ wrap.addEventListener('pointermove', e => {
   }
 });
 
+let tipTimer = 0;
 const endPt = e => {
+  const touched = pts.has(e.pointerId);
   pts.delete(e.pointerId);
   drag = null; pinchDist = 0;
+  // 手机上点一下（没有拖动）也能看详情，3 秒后自动收起
+  if (touched && !moved && e.pointerType !== 'mouse' && payload) {
+    const r = wrap.getBoundingClientRect();
+    showAt(e.clientX - r.left, e.clientY - r.top);
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(hideTip, 3500);
+  }
 };
 wrap.addEventListener('pointerup', endPt);
 wrap.addEventListener('pointercancel', endPt);
