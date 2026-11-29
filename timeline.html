@@ -308,7 +308,7 @@ function draw() {
   const FEED_H = 0.5;
   const gap = Math.min(pxd * 0.35, n <= 7 ? 10 : n <= 14 ? 6 : 3.5);
 
-  function addBlock(i, h1, h2, color, e) {
+  function addBlock(i, h1, h2, color, e, border) {
     const x = xOf(i) + gap / 2, w = Math.max(2, pxd - gap);
     const y1 = yOf(h1), y2 = yOf(Math.min(24, Math.max(h2, h1 + 0.02)));
     const hh = Math.max(2, y2 - y1);
@@ -316,8 +316,8 @@ function draw() {
     roundRect(x, y1, w, hh, Math.min(4, w / 2));
     ctx.fillStyle = color;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, .8)';
-    ctx.lineWidth = .8;
+    ctx.strokeStyle = 'rgba(255, 255, 255, .9)';
+    ctx.lineWidth = border || .8;
     ctx.stroke();
     rects.push({ x, y: y1, w, h: hh, e });
   }
@@ -325,7 +325,11 @@ function draw() {
   const idxOf = d => Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - d0) / DAY_MS);
   const dots = [];
 
-  for (const e of events) {
+  // 先铺睡眠（背景层），再画喂养和圆点（前景层）——时间重叠时喂奶不会被睡眠盖住
+  const order = events.filter(e => e.kind === '睡眠')
+    .concat(events.filter(e => e.kind !== '睡眠'));
+
+  for (const e of order) {
     if (hidden.has(e.kind) || NO_PLOT.has(e.kind)) continue;
     const s = parse(e.start);
     if (!s) continue;
@@ -353,7 +357,7 @@ function draw() {
     const hf = s.getHours() + s.getMinutes() / 60;
 
     if (e.kind === '喂奶') {
-      addBlock(idx, hf, hf + FEED_H, COLORS['喂奶'], e);
+      addBlock(idx, hf, hf + FEED_H, COLORS['喂奶'], e, 1.6);
     } else {
       dots.push({ idx, hf, e });
     }
