@@ -362,6 +362,8 @@ def create(payload):
     if payload.get('minutes') and tname != '睡眠':   # 睡眠时长是飞书公式列，不写
         f['时长(分钟)'] = int(payload['minutes'])
     side = payload.get('side') or infer_side(payload.get('raw'))
+    if not side and kind == '泵奶':
+        side = '双侧'          # 泵奶没说侧别时默认双侧
     if side:
         f['侧别'] = side
 
