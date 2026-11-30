@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import argparse
 import os
 import pathlib
+import re
 
 HERE = pathlib.Path(__file__).resolve().parent
 _LEGACY_CFG = pathlib.Path.home() / 'ha-baby-test' / 'bridge_config.json'
@@ -313,6 +314,24 @@ def close_sleep(payload):
     return {'ok': True, 'closed': True, 'minutes': mins, 'record_id': op['record_id']}
 
 
+SIDE_FIXUPS = (('又', '右'), ('佑', '右'), ('测', '侧'), ('策', '侧'),
+              ('册', '侧'), ('恻', '侧'), ('佐', '左'))
+
+
+def infer_side(raw):
+    """从原话里认左右侧，容错小爱常犯的同音字：又侧/右测/左册/又策…"""
+    s = str(raw or '')
+    for a, b in SIDE_FIXUPS:
+        s = s.replace(a, b)
+    if re.search(r'[双两][侧边乳胸]', s):
+        return '双侧'
+    if re.search(r'左[侧边乳胸面]', s):
+        return '左侧'
+    if re.search(r'右[侧边乳胸面]', s):
+        return '右侧'
+    return ''
+
+
 def create(payload):
     kind = payload.get('kind')
     if kind == '醒来':
@@ -342,8 +361,9 @@ def create(payload):
             f['身高(cm)'] = float(payload['value'])
     if payload.get('minutes') and tname != '睡眠':   # 睡眠时长是飞书公式列，不写
         f['时长(分钟)'] = int(payload['minutes'])
-    if payload.get('side'):
-        f['侧别'] = payload['side']
+    side = payload.get('side') or infer_side(payload.get('raw'))
+    if side:
+        f['侧别'] = side
 
     allowed = set(TABLE_FIELDS.get(tname, []))
     f = {k: v for k, v in f.items() if k in allowed and v not in (None, '', [])}
@@ -356,6 +376,28 @@ def create(payload):
         if key(it) == new_key:
             return {'ok': True, 'dedup': True, 'record_id': it['record_id']}
 
+    # 同一条语音被「状态 + 事件」两个触发各跑一次时，时刻会差几十秒，
+    # 上面按到分钟的精确比较会漏判，这里按「原话 + 数值」在 5 分钟内再兜一层
+    raw_txt = (f.get('原话') or '').strip()
+    if raw_txt:
+        amt_self = f.get('奶量(ml)') or f.get('毫升(ml)') or f.get('水量(ml)') or 0
+        for it in _table_rows(tname):
+            if (it.get('原话') or '').strip() != raw_txt:
+                continue
+            if (it.get('类型') or None) != (kind if tname != '泵奶' else None):
+                continue
+            prev = to_dt(it.get('记录时间'))
+            if not prev or abs((when_dt - prev).total_seconds()) > 300:
+                continue
+            amt_prev = it.get('奶量(ml)') or it.get('毫升(ml)') or it.get('水量(ml)') or 0
+            if float(amt_prev or 0) != float(amt_self or 0):
+                continue
+            if int(it.get('时长(分钟)') or 0) != int(f.get('时长(分钟)') or 0):
+                continue
+            print(f'判重命中 {kind} {when_norm} 原话「{raw_txt}」', flush=True)
+            return {'ok': True, 'dedup': True, 'window': True, 'record_id': it['record_id']}
+
+    print(f'记录 {kind} {when_norm} 数值={f.get("奶量(ml)") or f.get("毫升(ml)") or 0} 侧={f.get("侧别") or "-"} 原话「{raw_txt}」', flush=True)
     last_err = None
     for attempt in range(3):          # 首次 + 重试 2 次
         try:
