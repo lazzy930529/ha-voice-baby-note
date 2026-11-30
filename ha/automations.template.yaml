@@ -163,11 +163,12 @@
           {%- if dur == 0 and '一个半小时' in tdur -%}{%- set dur = 90 -%}
           {%- elif dur == 0 and '半小时' in tdur -%}{%- set dur = 30 -%}{%- endif -%}
           {%- if dur == 0 and '一刻钟' in tdur -%}{%- set dur = 15 -%}{%- endif -%}
-          {#- 左右侧 -#}
+          {#- 左右侧（容错小爱同音误听：又侧/右测/左册/又策/佑侧…） -#}
+          {%- set tsd = t | regex_replace('又|佑', '右') | regex_replace('测|策|册|恻', '侧') | regex_replace('佐', '左') -%}
           {%- set sn = namespace(s='') -%}
-          {%- if '双侧' in t or '两边' in t or '两侧' in t or '双乳' in t -%}{%- set sn.s = '双' -%}
-          {%- elif '左侧' in t or '左边' in t or '左乳' in t -%}{%- set sn.s = '左' -%}
-          {%- elif '右侧' in t or '右边' in t or '右乳' in t -%}{%- set sn.s = '右' -%}{%- endif -%}
+          {%- if (tsd | regex_findall('[双两][侧边乳胸]') | length) > 0 or '两侧' in tsd or '两边' in tsd -%}{%- set sn.s = '双' -%}
+          {%- elif (tsd | regex_findall('左[侧边乳胸面]') | length) > 0 -%}{%- set sn.s = '左' -%}
+          {%- elif (tsd | regex_findall('右[侧边乳胸面]') | length) > 0 -%}{%- set sn.s = '右' -%}{%- endif -%}
           {%- set side = sn.s -%}
           {#- 体温：37.5度 / 三十七度五 / 三十七点五度 -#}
           {%- set tpa = t | regex_findall('([0-9]+(?:\.[0-9]+)?)\s*(?:度|℃)') -%}
