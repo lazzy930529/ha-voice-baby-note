@@ -49,6 +49,7 @@
     white-space: nowrap; flex: 0 0 auto;
   }
   body.night .chip[data-k="便便"] .sw { background: #c48a52 !important; }
+  body.night .chip[data-k="泵奶"] .sw { background: #b394ea !important; }
   .chip .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
   .chip.off { color: #b2bbb5; background: #f4f6f5; border-color: #f0f2f1; text-decoration: line-through; }
   .chip.off .sw { background: #ccd3ce !important; }
@@ -436,7 +437,7 @@
 
 <script>
 const DAY_MS = 86400000;
-const NIGHT_COLOR = { '便便': '#c48a52' };
+const NIGHT_COLOR = { '便便': '#c48a52', '泵奶': '#b394ea' };
 const colorOf = k => (document.body.classList.contains('night') && NIGHT_COLOR[k]) ? NIGHT_COLOR[k] : (COLORS[k] || '#b9c4bd');
 const COLORS = {
   '睡眠': '#a6d8bd',
@@ -444,7 +445,7 @@ const COLORS = {
   '喂奶': '#fbe5b6',
   '便便': '#6b4220',
   '尿尿': '#b7c53c',
-  '泵奶': '#6b3fa0',
+  '泵奶': '#8f63cf',
   '辅食': '#a8cbe8',
   '喝水': '#83b8dc',
   '吐奶': '#f4622f',
