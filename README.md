@@ -173,6 +173,23 @@ curl -s http://127.0.0.1:8735/health               # {"ok": true, ...}
 硬性前提：**小爱音箱、HA、桥必须在同一局域网**，所以要常开的那台机器放家里；
 可以到处跑的是开发，不是运行。迁移要带走的东西（HA 的 `config` 目录、`bridge_config.json`）见文档第 6 节。
 
+### 开机自启与掉线自愈（macOS）
+
+Mac 重启后最容易出问题的不是桥，而是 **HA 容器**（Docker Desktop 没起来，或容器没跟着起）。
+桥本身在 launchd 里已有 `KeepAlive`，容器没有，所以补一个看门狗：
+
+```bash
+bash scripts/install-launchd.sh     # 桥：开机自启 + 崩溃自动拉起（只需跑一次）
+bash scripts/install-watchdog.sh    # 看门狗：每 2 分钟检查桥和 HA 容器
+```
+
+看门狗做的事：桥不响应 → `kickstart`；Docker 守护进程没起 → `open -a Docker` 等它就绪；
+`ha-baby` 容器不在 → `docker compose -f docker-compose.mac.yml up -d`；恢复/失败都会弹一条静音系统通知。
+日志在 `.watchdog.log`。
+
+**还需要手动一件事**：系统设置 → 用户与群组 → **自动以此身份登录**。macOS 的 LaunchAgent 挂在
+用户图形会话下，重启后停在登录界面的话，桥和看门狗都不会加载——这是"重启后记不上"最常见的原因。
+
 ---
 
 ## 文件说明
