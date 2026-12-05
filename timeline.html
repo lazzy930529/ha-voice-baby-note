@@ -106,11 +106,18 @@
     border: 1px solid var(--line); background: #fff; color: #3c4842; font-family: inherit;
   }
   .pop button.primary { background: #2c6b47; border-color: #2c6b47; color: #fff; }
-  .today {
-    display: block;
-    background: #eef6f1; border: 1px solid #d3e6db; border-radius: 12px;
-    padding: 14px 16px 12px; margin: 4px 0 12px;
+  .today { display: block; margin: 4px 0 12px; }
+  .today .tgrid {
+    display: grid; gap: 10px; align-items: stretch;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, .85fr) minmax(0, 1.55fr);
   }
+  .today .tcard {
+    min-width: 0; border-radius: 12px; padding: 12px 16px 11px;
+    background: #eef6f1; border: 1px solid #d3e6db;
+    transition: background .2s, border-color .2s;
+  }
+  .today .tcard.pump { background: #f4f1fb; border-color: #e1d9f2; }
+  .today .tcard.stats-card { display: flex; flex-direction: column; justify-content: center; }
   .today .k { font-size: 12px; color: #4e7f63; letter-spacing: .02em; }
   .today .v {
     font-size: 34px; font-weight: 700; line-height: 1.18; color: #276044;
@@ -118,37 +125,30 @@
     font-variant-numeric: tabular-nums; transition: color .2s;
   }
   .today .v i { font-style: normal; font-size: .4em; font-weight: 600; margin-left: 2px; }
-  .today .s { font-size: 11.5px; color: #6f8f7c; margin-top: 9px; }
-  .today .main { display: flex; align-items: flex-start; gap: 30px; }
-  .today .metric { min-width: 0; }
-  .today .metric + .metric {
-    padding-left: 30px; border-left: 1px dashed rgba(60, 110, 85, .2);
+  .today .s {
+    font-size: 11.5px; color: #6f8f7c; margin-top: 9px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .today .pump .k { color: #7a63a8; }
-  .today .pump .v { font-size: 25px; color: #5a4699; margin-top: 6px; }
-  .today .pump .v i { font-size: .46em; }
-  .today .pump .s { margin-top: 8px; color: #8578a8; }
+  .today .pump .v { font-size: 30px; color: #5a4699; }
+  .today .pump .v i { font-size: .42em; }
+  .today .pump .s { color: #8578a8; }
+  .today .stats-card .k { margin-bottom: 9px; }
   .today .stats {
-    display: flex; flex-wrap: wrap; gap: 4px 16px;
-    margin-top: 13px; padding-top: 11px; border-top: 1px dashed rgba(60, 110, 85, .16);
-    font-size: 12px; color: #55625a; font-variant-numeric: tabular-nums;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 16px;
+    font-size: 12.5px; color: #55625a; font-variant-numeric: tabular-nums;
   }
-  .today .stats b { font-weight: 600; color: #26302b; }
+  .today .stats span { white-space: nowrap; }
+  .today .stats b { font-weight: 600; color: #26302b; font-size: 13.5px; }
   .today .stats i { font-style: normal; color: #8b968f; margin-right: 3px; }
-  .today.warn { background: #fdf4e8; border-color: #f2ddc0; }
-  .today.warn .k { color: #a86a20; }
-  .today.warn .v, .today.warn .v i { color: #c9721c; }
-  .today.warn .s { color: #a98a63; }
-  .today.warn .stats { border-top-color: rgba(168, 106, 32, .18); }
-  .today.alert { background: #fdeeec; border-color: #f4d2cd; }
-  .today.alert .k { color: #a84a3d; }
-  .today.alert .v, .today.alert .v i { color: #c0392b; }
-  .today.alert .s { color: #ac8177; }
-  .today.alert .stats { border-top-color: rgba(168, 74, 61, .18); }
-  .today.warn .pump .k, .today.alert .pump .k { color: #7a63a8; }
-  .today.warn .pump .v, .today.warn .pump .v i,
-  .today.alert .pump .v, .today.alert .pump .v i { color: #5a4699; }
-  .today.warn .pump .s, .today.alert .pump .s { color: #8578a8; }
+  .today.warn .tcard.feed { background: #fdf4e8; border-color: #f2ddc0; }
+  .today.warn .feed .k { color: #a86a20; }
+  .today.warn .feed .v, .today.warn .feed .v i { color: #c9721c; }
+  .today.warn .feed .s { color: #a98a63; }
+  .today.alert .tcard.feed { background: #fdeeec; border-color: #f4d2cd; }
+  .today.alert .feed .k { color: #a84a3d; }
+  .today.alert .feed .v, .today.alert .feed .v i { color: #c0392b; }
+  .today.alert .feed .s { color: #ac8177; }
 
   .wrap { position: relative; width: 100%; overflow: hidden; touch-action: none; }
   .dash { margin: 14px 0 2px; padding-top: 12px; border-top: 1px solid #eef1ef; }
@@ -259,12 +259,13 @@
     .dgrid .grip, .dgrid .rsz, .dgrid .dhide { display: none !important; }
   }
   @media (max-width: 560px) {
-    .today { padding: 12px 13px 11px; }
-    .today .v { font-size: 31px; }
-    .today .stats { gap: 3px 13px; }
-    .today .main { gap: 14px 22px; flex-wrap: wrap; }
-    .today .metric + .metric { padding-left: 22px; }
-    .today .pump .v { font-size: 22px; }
+    .today .tgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+    .today .tcard { padding: 10px 12px 9px; }
+    .today .stats-card { grid-column: 1 / -1; }
+    .today .v { font-size: 26px; }
+    .today .pump .v { font-size: 24px; }
+    .today .s { font-size: 11px; margin-top: 7px; }
+    .today .stats { gap: 6px 12px; }
   }
 
   /* ---------- 夜间模式 ---------- */
@@ -281,29 +282,25 @@
   body.night .pill { background: #15241d; color: #9fd8b6; }
   body.night .chip { background: #121815; border-color: #212a26; color: #b4c3ba; }
   body.night .chip.off { background: #0c110e; border-color: #19201c; color: #5d6963; }
-  body.night .today { background: #15241c; border-color: #22332a; }
+  body.night .today .tcard { background: #15241c; border-color: #22332a; }
+  body.night .today .tcard.pump { background: #171427; border-color: #2a2440; }
   body.night .today .k { color: #8fc0a4; }
   body.night .today .v, body.night .today .v i { color: #dcefe3; }
   body.night .today .s { color: #90a79a; }
-  body.night .today .metric + .metric { border-left-color: rgba(150, 200, 172, .16); }
-  body.night .today .stats { color: #93a89c; border-top-color: rgba(150, 200, 172, .16); }
+  body.night .today .stats { color: #93a89c; }
   body.night .today .stats b { color: #e2ece6; }
   body.night .today .stats i { color: #7d8c84; }
-  body.night .today.warn { background: #241c12; border-color: #45351f; }
-  body.night .today.warn .k { color: #c58f45; }
-  body.night .today.warn .v, body.night .today.warn .v i { color: #e0a45a; }
-  body.night .today.warn .s { color: #a78d68; }
-  body.night .today.warn .stats { border-top-color: rgba(200, 150, 70, .2); }
-  body.night .today.alert { background: #251715; border-color: #472622; }
-  body.night .today.alert .k { color: #c07a6c; }
-  body.night .today.alert .v, body.night .today.alert .v i { color: #e07a6c; }
-  body.night .today.alert .s { color: #a98a82; }
-  body.night .today.alert .stats { border-top-color: rgba(200, 90, 75, .2); }
-  body.night .today .pump .k, body.night .today.warn .pump .k, body.night .today.alert .pump .k { color: #a99ad2; }
-  body.night .today .pump .v, body.night .today .pump .v i,
-  body.night .today.warn .pump .v, body.night .today.warn .pump .v i,
-  body.night .today.alert .pump .v, body.night .today.alert .pump .v i { color: #cdc0f5; }
-  body.night .today .pump .s, body.night .today.warn .pump .s, body.night .today.alert .pump .s { color: #928aa8; }
+  body.night .today.warn .tcard.feed { background: #241c12; border-color: #45351f; }
+  body.night .today.warn .feed .k { color: #c58f45; }
+  body.night .today.warn .feed .v, body.night .today.warn .feed .v i { color: #e0a45a; }
+  body.night .today.warn .feed .s { color: #a78d68; }
+  body.night .today.alert .tcard.feed { background: #251715; border-color: #472622; }
+  body.night .today.alert .feed .k { color: #c07a6c; }
+  body.night .today.alert .feed .v, body.night .today.alert .feed .v i { color: #e07a6c; }
+  body.night .today.alert .feed .s { color: #a98a82; }
+  body.night .today .pump .k { color: #a99ad2; }
+  body.night .today .pump .v, body.night .today .pump .v i { color: #cdc0f5; }
+  body.night .today .pump .s { color: #928aa8; }
   body.night .dash { border-top-color: #1b221e; }
   body.night .dt { color: #dbe6e0; }
   body.night .dsub { color: #74817a; }
@@ -658,23 +655,26 @@ function renderToday() {
   const hrs = lastFeedAt ? (now - lastFeedAt) / 3600000 : 0;
   todayEl.className = 'today ' + (lastFeedAt ? stateOf(hrs) : '');
   todayEl.innerHTML = `
-    <div class="main">
-      <div class="metric feed">
+    <div class="tgrid">
+      <section class="tcard feed">
         <div class="k">距上次喂奶</div>
         <div class="v" id="ago">${lastFeedAt ? agoCell(now - lastFeedAt) : '—'}</div>
         <div class="s">${lfSub}</div>
-      </div>
-      <div class="metric pump">
+      </section>
+      <section class="tcard pump">
         <div class="k">距上次泵奶</div>
         <div class="v" id="agoPump">${lastPumpAt ? agoCell(now - lastPumpAt) : '—'}</div>
         <div class="s">${lpSub}</div>
-      </div>
-    </div>
-    <div class="stats">
+      </section>
+      <section class="tcard stats-card">
+        <div class="k">今日数据</div>
+        <div class="stats">
       <span><i>喂奶</i><b>${cnt('喂奶')}</b>次 · <b>${amt('喂奶')}</b>ml</span>
       <span><i>睡眠</i><b>${(sleepMin / 60).toFixed(1)}</b>h · <b>${sleepSeg}</b>段</span>
       <span><i>泵奶</i><b>${cnt('泵奶')}</b>次 · <b>${amt('泵奶')}</b>ml</span>
       <span><i>排泄</i><b>${cnt('尿尿')}</b>尿 · <b>${cnt('便便')}</b>便</span>
+        </div>
+      </section>
     </div>`;
 }
 
