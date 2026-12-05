@@ -61,7 +61,7 @@ KIND_TABLE = {'喂奶': '喂养', '吐奶': '喂养', '辅食': '喂养', '喝�
               '体温': '生长', '体重': '生长', '身高': '生长'}
 # 每张表实际有哪些可写字段（写之前必须过滤，否则跨表字段会报错）
 TABLE_FIELDS = {
-    '喂养': ['记录时间', '类型', '奶量(ml)', '时长(分钟)', '侧别', '水量(ml)', '原话', '来源'],
+    '喂养': ['记录时间', '类型', '奶种', '奶量(ml)', '时长(分钟)', '侧别', '水量(ml)', '原话', '来源'],
     '排泄': ['记录时间', '类型', '原话', '来源'],
     '睡眠': ['记录时间', '类型', '结束时间', '原话', '来源'],
     '生长': ['记录时间', '类型', '体温(℃)', '体重(kg)', '身高(cm)', '原话', '来源'],
@@ -332,6 +332,14 @@ def infer_side(raw):
     return ''
 
 
+MILK_FORMULA = re.compile(r'奶粉|配方奶|配方奶粉|配方')
+
+
+def infer_milk(raw):
+    """配方奶关键词命中记配方奶，其余默认母乳"""
+    return '配方奶' if MILK_FORMULA.search(str(raw or '')) else '母乳'
+
+
 def create(payload):
     kind = payload.get('kind')
     if kind == '醒来':
@@ -366,6 +374,8 @@ def create(payload):
         side = '双侧'          # 泵奶没说侧别时默认双侧
     if side:
         f['侧别'] = side
+    if kind == '喂奶':
+        f['奶种'] = payload.get('milk') or infer_milk(payload.get('raw'))   # 默认母乳
 
     allowed = set(TABLE_FIELDS.get(tname, []))
     f = {k: v for k, v in f.items() if k in allowed and v not in (None, '', [])}
@@ -457,6 +467,11 @@ def build_timeline(days=30):
                 item['amt'] = float(amt)
             if x.get('侧别'):
                 item['side'] = x['侧别']
+            if kind == '喂奶':
+                m = x.get('奶种') or '母乳'
+                if isinstance(m, list):
+                    m = m[0] if m else '母乳'
+                item['milk'] = m
             ev.append(item)
     ev.sort(key=lambda e: e['start'])
     return {'ok': True, 'days': days, 'from': start_date.isoformat(),

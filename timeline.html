@@ -94,19 +94,21 @@
   }
   .pop button.primary { background: #2c6b47; border-color: #2c6b47; color: #fff; }
   .today {
-    display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px;
+    display: block;
     background: #eef6f1; border: 1px solid #d3e6db; border-radius: 12px;
-    padding: 9px 13px; margin: 4px 0 12px;
+    padding: 14px 16px 12px; margin: 4px 0 12px;
   }
-  .today .k { font-size: 11px; color: #4e7f63; }
+  .today .k { font-size: 12px; color: #4e7f63; letter-spacing: .02em; }
   .today .v {
-    font-size: 24px; font-weight: 700; color: #276044; letter-spacing: -.02em;
+    font-size: 34px; font-weight: 700; line-height: 1.18; color: #276044;
+    letter-spacing: -.02em; margin-top: 4px;
     font-variant-numeric: tabular-nums; transition: color .2s;
   }
-  .today .v i { font-style: normal; font-size: .48em; font-weight: 600; margin-left: 1px; }
-  .today .s { font-size: 11px; color: #6f8f7c; }
+  .today .v i { font-style: normal; font-size: .4em; font-weight: 600; margin-left: 2px; }
+  .today .s { font-size: 11.5px; color: #6f8f7c; margin-top: 9px; }
   .today .stats {
-    margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 14px;
+    display: flex; flex-wrap: wrap; gap: 4px 16px;
+    margin-top: 13px; padding-top: 11px; border-top: 1px dashed rgba(60, 110, 85, .16);
     font-size: 12px; color: #55625a; font-variant-numeric: tabular-nums;
   }
   .today .stats b { font-weight: 600; color: #26302b; }
@@ -115,12 +117,34 @@
   .today.warn .k { color: #a86a20; }
   .today.warn .v, .today.warn .v i { color: #c9721c; }
   .today.warn .s { color: #a98a63; }
+  .today.warn .stats { border-top-color: rgba(168, 106, 32, .18); }
   .today.alert { background: #fdeeec; border-color: #f4d2cd; }
   .today.alert .k { color: #a84a3d; }
   .today.alert .v, .today.alert .v i { color: #c0392b; }
   .today.alert .s { color: #ac8177; }
+  .today.alert .stats { border-top-color: rgba(168, 74, 61, .18); }
 
   .wrap { position: relative; width: 100%; overflow: hidden; touch-action: none; }
+  .week { margin: 14px 0 2px; padding-top: 12px; border-top: 1px solid #eef1ef; }
+  .whead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .wt { font-size: 12px; font-weight: 600; color: #3c4842; }
+  .wbtn {
+    font-size: 11.5px; color: #2c6b47; text-decoration: none; background: #eef6f1;
+    border: 1px solid #d3e6db; padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+  }
+  .wbtn:hover { background: #e3f0e9; }
+  .wgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+  .wcol { text-align: center; padding: 4px 0 5px; border-radius: 8px; }
+  .wcol.now { background: #f7fbf9; box-shadow: inset 0 0 0 1px #e6f0ea; }
+  .wbars { height: 50px; display: flex; align-items: flex-end; justify-content: center; gap: 3px; }
+  .wbars i { display: block; width: 9px; min-height: 2px; border-radius: 3px 3px 1px 1px; }
+  .wbars .b1 { background: #f0c06a; }
+  .wbars .b2 { background: #8fc6a9; }
+  .wd { font-size: 10.5px; color: #8b968f; margin-top: 6px; }
+  .wcol.now .wd { color: #2c6b47; font-weight: 600; }
+  .wn { font-size: 10px; color: #6f7b74; margin-top: 2px; white-space: nowrap; }
+  .wlegend { display: flex; justify-content: center; gap: 14px; margin-top: 8px; font-size: 10.5px; color: #8b968f; }
+  .wlegend i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; }
   canvas { display: block; width: 100%; border-radius: 10px; touch-action: none; }
   #tip {
     position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0;
@@ -143,9 +167,9 @@
     .legend { margin-left: 0; width: 100%; }
   }
   @media (max-width: 560px) {
-    .today { padding: 8px 11px; }
-    .today .v { font-size: 26px; }
-    .today .stats { margin-left: 0; width: 100%; gap: 2px 12px; }
+    .today { padding: 12px 13px 11px; }
+    .today .v { font-size: 31px; }
+    .today .stats { gap: 3px 13px; }
   }
 </style>
 </head>
@@ -205,6 +229,18 @@
     <div id="tip"></div>
   </div>
   <div class="legend" id="legend"></div>
+
+  <section class="week" id="week" hidden>
+    <div class="whead">
+      <span class="wt">近 7 天</span>
+      <a class="wbtn" href="https://feishu.doubao.com/base/OeACbDTlfaidDlsgV6Ncwxw4n1g" target="_blank" rel="noopener">飞书看板 ↗</a>
+    </div>
+    <div class="wgrid" id="wgrid"></div>
+    <div class="wlegend">
+      <span><i style="background:#f0c06a"></i>喂奶次数</span>
+      <span><i style="background:#8fc6a9"></i>睡眠小时</span>
+    </div>
+  </section>
   <p class="err" id="err" hidden></p>
 </div>
 <footer>数据来自飞书 Base · 每 2 分钟自动刷新 · 双指缩放 / 拖动平移 / 双击复位</footer>
@@ -273,6 +309,7 @@ async function load(manual) {
     payload = await r.json();
     errEl.hidden = true;
     renderToday();      // 看板只在拿到新数据时重建，拖动缩放时不重排
+    renderWeek();
     draw();
     statusEl.textContent = '上次更新 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
   } catch (e) {
@@ -378,14 +415,16 @@ function renderToday() {
   const hrs = lastFeedAt ? (now - lastFeedAt) / 3600000 : 0;
   todayEl.className = 'today ' + (lastFeedAt ? stateOf(hrs) : '');
   todayEl.innerHTML = `
-    <span class="k">距上次喂奶</span>
-    <span class="v" id="ago">${lastFeedAt ? agoCell(now - lastFeedAt) : '—'}</span>
-    <span class="s">${lfSub}</span>
-    <span class="stats">
+    <div class="main">
+      <div class="k">距上次喂奶</div>
+      <div class="v" id="ago">${lastFeedAt ? agoCell(now - lastFeedAt) : '—'}</div>
+      <div class="s">${lfSub}</div>
+    </div>
+    <div class="stats">
       <span><i>喂奶</i><b>${cnt('喂奶')}</b>次 · <b>${amt('喂奶')}</b>ml</span>
       <span><i>睡眠</i><b>${(sleepMin / 60).toFixed(1)}</b>h · <b>${sleepSeg}</b>段</span>
       <span><i>泵奶</i><b>${cnt('泵奶')}</b>次 · <b>${amt('泵奶')}</b>ml</span>
-    </span>`;
+    </div>`;
 }
 
 function draw() {
@@ -467,7 +506,7 @@ function draw() {
   const FEED_H = 0.5;
   const gap = Math.min(pxd * 0.35, n <= 7 ? 10 : n <= 14 ? 6 : 3.5);
 
-  function addBlock(i, h1, h2, color, e, border) {
+  function addBlock(i, h1, h2, color, e, border, borderColor) {
     const x = xOf(i) + gap / 2, w = Math.max(2, pxd - gap);
     const y1 = yOf(h1), y2 = yOf(Math.min(24, Math.max(h2, h1 + 0.02)));
     const hh = Math.max(2, y2 - y1);
@@ -475,7 +514,7 @@ function draw() {
     roundRect(x, y1, w, hh, Math.min(4, w / 2));
     ctx.fillStyle = color;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, .9)';
+    ctx.strokeStyle = borderColor || 'rgba(255, 255, 255, .9)';
     ctx.lineWidth = border || .8;
     ctx.stroke();
     rects.push({ x, y: y1, w, h: hh, e });
@@ -516,7 +555,10 @@ function draw() {
     const hf = s.getHours() + s.getMinutes() / 60;
 
     if (e.kind === '喂奶') {
-      addBlock(idx, hf, hf + FEED_H, COLORS['喂奶'], e, 1.6);
+      // 配方奶用橘黄描边区分，母乳保持白边
+      const formula = e.milk === '配方奶';
+      addBlock(idx, hf, hf + FEED_H, COLORS['喂奶'], e, formula ? 2.2 : 1.6,
+               formula ? '#e08a2e' : null);
     } else {
       dots.push({ idx, hf, e });
     }
@@ -598,6 +640,62 @@ function buildLegend() {
     });
     el.appendChild(b);
   }
+  const hint = document.createElement('span');
+  hint.className = 'chip';
+  hint.style.cursor = 'default';
+  hint.innerHTML = '<i class="sw" style="background:' + COLORS['喂奶']
+    + ';border:1.5px solid #e08a2e"></i>橘框 = 配方奶';
+  el.appendChild(hint);
+}
+
+function renderWeek() {
+  const sec = document.getElementById('week');
+  if (!payload || !payload.events || !payload.events.length) { sec.hidden = true; return; }
+  const now = new Date();
+  const days = [];
+  for (let k = 6; k >= 0; k--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - k);
+    days.push({ d, feed: 0, sleep: 0 });
+  }
+  const keyOf = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).toDateString();
+  const idxBy = new Map(days.map((x, i) => [keyOf(x.d), i]));
+
+  for (const e of payload.events) {
+    const st = parse(e.start);
+    if (!st) continue;
+    if (e.kind === '睡眠') {
+      const en = e.end ? parse(e.end) : now;
+      if (en <= st) continue;
+      let cur = new Date(st), guard = 0;
+      while (cur < en && guard++ < 20) {
+        const dayStart = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate());
+        const next = new Date(dayStart.getTime() + DAY_MS);
+        const segEnd = en < next ? en : next;
+        const i = idxBy.get(keyOf(dayStart));
+        if (i !== undefined) days[i].sleep += (segEnd - cur) / 3600000;
+        cur = segEnd;
+      }
+      continue;
+    }
+    const i = idxBy.get(keyOf(st));
+    if (i !== undefined && e.kind === '喂奶') days[i].feed++;
+  }
+
+  const maxF = Math.max(1, ...days.map(x => x.feed));
+  const maxS = Math.max(1, ...days.map(x => x.sleep));
+  const grid = document.getElementById('wgrid');
+  grid.innerHTML = days.map((x, i) => {
+    const last = i === days.length - 1;
+    return '<div class="wcol' + (last ? ' now' : '') + '">'
+      + '<div class="wbars">'
+      + '<i class="b1" style="height:' + Math.round(x.feed / maxF * 100) + '%"></i>'
+      + '<i class="b2" style="height:' + Math.round(x.sleep / maxS * 100) + '%"></i>'
+      + '</div>'
+      + '<div class="wd">' + (x.d.getMonth() + 1) + '/' + x.d.getDate() + '</div>'
+      + '<div class="wn">' + x.feed + '次 · ' + x.sleep.toFixed(1) + 'h</div>'
+      + '</div>';
+  }).join('');
+  sec.hidden = false;
 }
 
 function roundRect(x, y, w, h, r) {
