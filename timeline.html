@@ -713,8 +713,14 @@ function draw() {
   const FEED_H = 0.5;
   const gap = Math.min(pxd * 0.35, n <= 7 ? 10 : n <= 14 ? 6 : 3.5);
 
-  function addBlock(i, h1, h2, color, e, border, borderColor) {
-    const x = xOf(i) + gap / 2, w = Math.max(2, pxd - gap);
+  function addBlock(i, h1, h2, color, e, border, borderColor, lane, lanes) {
+    const colX = xOf(i) + gap / 2, colW = Math.max(2, pxd - gap);
+    let x = colX, w = colW;
+    if (lanes > 1) {                       // 同一时段多次喂奶：并排分道，谁也不盖谁
+      const cw = colW / lanes;
+      x = colX + lane * cw + 0.8;
+      w = Math.max(2, cw - 1.6);
+    }
     const y1 = yOf(h1), y2 = yOf(Math.min(24, Math.max(h2, h1 + 0.02)));
     const hh = Math.max(2, y2 - y1);
     ctx.beginPath();
@@ -728,6 +734,34 @@ function draw() {
   }
 
   const idxOf = d => Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - d0) / DAY_MS);
+
+  // 同一天里时间区间重叠的喂奶分道显示（最多 3 道）
+  const feedLane = new Map();
+  (() => {
+    const byDay = new Map();
+    for (const e of events) {
+      if (e.kind !== '喂奶' || hidden.has(e.kind)) continue;
+      const st = parse(e.start);
+      if (!st) continue;
+      const key = st.getFullYear() + '-' + st.getMonth() + '-' + st.getDate();
+      const arr = byDay.get(key) || [];
+      arr.push({ e, t0: st.getTime(), t1: st.getTime() + FEED_H * 3600000 });
+      byDay.set(key, arr);
+    }
+    for (const arr of byDay.values()) {
+      arr.sort((a, b) => a.t0 - b.t0);
+      let i = 0;
+      while (i < arr.length) {
+        let j = i, end = arr[i].t1;
+        while (j + 1 < arr.length && arr[j + 1].t0 < end) { j++; end = Math.max(end, arr[j].t1); }
+        const cl = arr.slice(i, j + 1);
+        const n = Math.min(3, cl.length);
+        cl.forEach((it, k) => feedLane.set(it.e, { k: Math.min(k, n - 1), n }));
+        i = j + 1;
+      }
+    }
+  })();
+
   const dots = [];
 
   // 先铺睡眠（背景层），再画喂养和圆点（前景层）——时间重叠时喂奶不会被睡眠盖住
@@ -764,19 +798,36 @@ function draw() {
     if (e.kind === '喂奶') {
       // 配方奶用橘黄描边区分，母乳保持白边
       const formula = e.milk === '配方奶';
+      const ln = feedLane.get(e) || { k: 0, n: 1 };
       addBlock(idx, hf, hf + FEED_H, COLORS['喂奶'], e, formula ? 2.2 : 1.6,
-               formula ? '#e08a2e' : null);
+               formula ? '#e08a2e' : null, ln.k, ln.n);
     } else {
       dots.push({ idx, hf, e });
     }
   }
 
+  const placed = [];      // 同一时刻/相邻时刻的点横向错开，避免互相盖掉
   for (const d of dots) {
-    const cx = xOf(d.idx) + pxd / 2;
+    const baseX = xOf(d.idx) + pxd / 2;
     const cy = yOf(d.hf);
     // 圆点跟格子成比例：直径不超过一个格子（列宽 × 半小时高）的短边
     const cellShort = Math.min(pxd, pxh / 2);
-    const r = Math.max(2, cellShort * 0.42);
+    let r = Math.max(2, cellShort * 0.42);
+    let cx = baseX;
+    const maxShift = Math.max(2, pxd * 0.44);
+    const clash = x => placed.some(p => Math.abs(p.x - x) < r * 1.75 && Math.abs(p.y - cy) < r * 1.1);
+    if (clash(cx)) {
+      let ok = false;
+      for (let step = 1; step <= 4 && !ok; step++) {
+        for (const dir of [1, -1]) {
+          const x = baseX + dir * step * r * 1.8;
+          if (Math.abs(x - baseX) > maxShift) continue;
+          if (!clash(x)) { cx = x; ok = true; break; }
+        }
+      }
+      if (!ok) r = Math.max(1.6, r * 0.7);   // 实在挤不下就缩小，仍旧都画出来
+    }
+    placed.push({ x: cx, y: cy });
     ctx.globalAlpha = d.e.kind === '尿尿' ? .8 : 1;
     ctx.fillStyle = colorOf(d.e.kind);
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
