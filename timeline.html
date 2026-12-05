@@ -74,8 +74,30 @@
   .iconbtn:focus, .iconbtn:focus-visible { outline: none; }
   .iconbtn:active svg { transform: rotate(90deg); transition: transform .25s; }
   .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eaf5ee; color: #2c6b47; }
-  .summary { font-size: 12.5px; color: #55625a; margin: 2px 0 8px; }
-  .summary b { font-weight: 600; color: #26302b; }
+  .today { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 8px; margin: 4px 0 12px; }
+  .kpi { background: #f7f9f7; border: 1px solid #e8eee9; border-radius: 11px; padding: 9px 11px; min-width: 0; }
+  .kpi .k { font-size: 11px; color: #8b968f; white-space: nowrap; }
+  .kpi .v {
+    font-size: 17px; font-weight: 600; color: #26302b; margin-top: 3px;
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .kpi .v i { font-style: normal; font-size: .6em; font-weight: 500; color: #55625a; margin-left: 1px; }
+  .kpi .s {
+    font-size: 10.5px; color: #9aa69f; margin-top: 3px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .kpi.main {
+    background: linear-gradient(180deg, #eef6f1, #e3f0e9); border-color: #d3e6db;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .kpi.main .ml { min-width: 0; }
+  .kpi.main .k { color: #4e7f63; font-weight: 500; }
+  .kpi.main .v {
+    font-size: 28px; color: #276044; letter-spacing: -.02em;
+    margin: 0; overflow: visible; text-align: right; flex: none;
+  }
+  .kpi.main .v i { color: #4e7f63; font-size: .44em; }
+  .kpi.main .s { color: #6f8f7c; margin-top: 4px; }
 
   .wrap { position: relative; width: 100%; overflow: hidden; touch-action: none; }
   canvas { display: block; width: 100%; border-radius: 10px; touch-action: none; }
@@ -98,6 +120,12 @@
     .card { padding: 10px 10px 6px; border-radius: 12px; }
     h1 { font-size: 15px; }
     .legend { margin-left: 0; width: 100%; }
+  }
+  @media (max-width: 560px) {
+    .today { grid-template-columns: repeat(3, 1fr); }
+    .kpi.main { grid-column: span 3; }
+    .kpi.main .v { font-size: 30px; }
+    .kpi { padding: 8px 9px; }
   }
 </style>
 </head>
@@ -128,7 +156,7 @@
     </button>
   </div>
 
-  <div class="summary" id="summary"></div>
+  <div class="today" id="today"></div>
 
   <div class="wrap">
     <canvas id="c"></canvas>
@@ -172,7 +200,7 @@ const ctx = c.getContext('2d');
 const wrap = c.parentElement;
 const tip = document.getElementById('tip');
 const statusEl = document.getElementById('status');
-const summaryEl = document.getElementById('summary');
+const todayEl = document.getElementById('today');
 const openPill = document.getElementById('openpill');
 const zoomPill = document.getElementById('zoompill');
 const errEl = document.getElementById('err');
@@ -202,6 +230,7 @@ async function load(manual) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     payload = await r.json();
     errEl.hidden = true;
+    renderToday();      // 看板只在拿到新数据时重建，拖动缩放时不重排
     draw();
     statusEl.textContent = '上次更新 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
   } catch (e) {
@@ -228,9 +257,88 @@ function layout() {
   return { W, H };
 }
 
+let lastFeedAt = null;      // 最近一次喂奶时刻，供倒计时刷新用
+
+function durCell(min) {
+  min = Math.max(0, min);
+  if (min < 60) return `${Math.round(min)}<i>分钟</i>`;
+  const h = min / 60;
+  return `${h.toFixed(h < 10 ? 1 : 0)}<i>小时</i>`;
+}
+
+function agoCell(ms) {
+  const m = Math.floor(ms / 60000);
+  if (m < 1) return '刚刚';
+  if (m < 60) return `${m}<i>分钟</i>`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return `${h}<i>小时</i>${r ? r + '<i>分</i>' : ''}`;
+}
+
+function tickAgo() {        // 每 20 秒只更新这一个数字，不重新取数
+  const el = document.getElementById('ago');
+  if (el && lastFeedAt) el.innerHTML = agoCell(Date.now() - lastFeedAt);
+}
+
+function renderToday() {
+  if (!payload || !payload.events) return;
+  const now = new Date();
+  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+  const evs = payload.events;
+
+  // 最近一次喂奶（不限于今天，跨天也照实算）
+  const feeds = evs
+    .filter(e => e.kind === '喂奶' && parse(e.start) && parse(e.start) <= now)
+    .sort((a, b) => parse(a.start) - parse(b.start));
+  const lf = feeds.length ? feeds[feeds.length - 1] : null;
+  lastFeedAt = lf ? parse(lf.start) : null;
+
+  const today = evs.filter(e => parse(e.start) && parse(e.start) >= dayStart);
+  const cnt = k => today.filter(e => e.kind === k).length;
+  const amt = k => today.filter(e => e.kind === k).reduce((a, e) => a + (e.amt || 0), 0);
+
+  // 今日睡眠：跨零点按与「今天 0 点到现在」的重叠时长算
+  let sleepMin = 0, sleepSeg = 0;
+  for (const e of evs) {
+    if (e.kind !== '睡眠') continue;
+    const s = parse(e.start); if (!s) continue;
+    const en = e.end ? parse(e.end) : now;
+    const a = Math.max(s, dayStart), b = Math.min(en, now);
+    if (b > a) { sleepMin += (b - a) / 60000; sleepSeg++; }
+  }
+
+  const lfSub = lf
+    ? hhmm(parse(lf.start))
+      + (lf.side ? ' · ' + lf.side : '')
+      + (lf.amt ? ' · ' + Math.round(lf.amt) + 'ml' : '')
+    : '还没有喂奶记录';
+
+  todayEl.innerHTML = `
+    <div class="kpi main">
+      <div class="ml">
+        <div class="k">距上次喂奶</div>
+        <div class="s">${lfSub}</div>
+      </div>
+      <div class="v" id="ago">${lastFeedAt ? agoCell(now - lastFeedAt) : '—'}</div>
+    </div>
+    <div class="kpi">
+      <div class="k">今日喂奶</div>
+      <div class="v">${cnt('喂奶')}<i>次</i></div>
+      <div class="s">${amt('喂奶') ? Math.round(amt('喂奶')) + ' ml' : '—'}</div>
+    </div>
+    <div class="kpi">
+      <div class="k">今日睡眠</div>
+      <div class="v">${sleepMin ? durCell(sleepMin) : '—'}</div>
+      <div class="s">${sleepSeg ? sleepSeg + ' 段' : '—'}</div>
+    </div>
+    <div class="kpi">
+      <div class="k">今日泵奶</div>
+      <div class="v">${cnt('泵奶')}<i>次</i></div>
+      <div class="s">${amt('泵奶') ? Math.round(amt('泵奶')) + ' ml' : '—'}</div>
+    </div>`;
+}
+
 function draw() {
-  if (!payload) return;
-  const { W, H } = layout();
+  if (!payload) return;  const { W, H } = layout();
   const L = 46, R = 14, T = 8, B = 26;
   const pw = W - L - R, ph = H - T - B;
   const n = payload.days;
@@ -411,14 +519,6 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke();
   }
 
-  const sl = events.filter(e => e.kind === '睡眠' && e.minutes);
-  const slMin = sl.reduce((a, e) => a + (e.minutes || 0), 0);
-  const cnt = k => events.filter(e => e.kind === k).length;
-  const ml = events.filter(e => e.kind === '喂奶').reduce((a, e) => a + (e.amt || 0), 0);
-  summaryEl.innerHTML =
-    `近 ${n} 天：睡眠 <b>${sl.length}</b> 段 / 共 <b>${Math.floor(slMin / 60)}</b> 小时 <b>${slMin % 60}</b> 分，` +
-    `喂奶 <b>${cnt('喂奶')}</b> 次${ml ? `（${Math.round(ml)} ml）` : ''}，` +
-    `便便 <b>${cnt('便便')}</b>，尿尿 <b>${cnt('尿尿')}</b>，泵奶 <b>${cnt('泵奶')}</b>`;
   if (sleepOpen) {
     openPill.hidden = false;
     openPill.textContent = '正在睡（' + hhmm(parse(sleepOpen.start)) + ' 开始）';
@@ -653,6 +753,7 @@ document.getElementById('range').textContent = '近 ' + days + ' 天';
 buildLegend();
 load(false);
 setInterval(() => load(false), AUTO_MS);
+setInterval(tickAgo, 20000);
 </script>
 </body>
 </html>
