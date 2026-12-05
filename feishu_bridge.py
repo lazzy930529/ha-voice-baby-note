@@ -467,6 +467,10 @@ def build_timeline(days=30):
                 item['amt'] = float(amt)
             if x.get('侧别'):
                 item['side'] = x['侧别']
+            if kind in ('体重', '身高', '体温'):
+                gv = x.get('体重(kg)') or x.get('身高(cm)') or x.get('体温(℃)')
+                if gv is not None:
+                    item['value'] = float(gv)
             if kind == '喂奶':
                 m = x.get('奶种') or '母乳'
                 if isinstance(m, list):
