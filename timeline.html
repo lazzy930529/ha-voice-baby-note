@@ -259,6 +259,13 @@
     .dgrid .grip, .dgrid .rsz, .dgrid .dhide { display: none !important; }
   }
   /* 平板横屏/矮屏（如 MatePad Air 12" 浏览器内 1120×660 左右）：整体收紧，把高度让给时间轴 */
+  /* 平板竖屏（如 MatePad Air 12" 约 736×1050）：喂奶/泵奶两卡一行，今日数据横跨整行四项并排 */
+  @media (min-width: 561px) and (max-width: 900px) {
+    .today .tgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .today .stats-card { grid-column: 1 / -1; }
+    .today .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .today .stats-card .k { margin-bottom: 7px; }
+  }
   @media (min-width: 700px) and (max-height: 820px) {
     .card { padding: 10px 12px 8px; }
     h1 { font-size: 16px; }
