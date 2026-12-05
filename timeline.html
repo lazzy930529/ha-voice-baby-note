@@ -504,6 +504,7 @@ async function load(manual) {
     renderDash();
     tickSV();
     draw();
+    scheduleFit();
     statusEl.textContent = '上次更新 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
   } catch (e) {
     errEl.hidden = false;
@@ -514,9 +515,20 @@ async function load(manual) {
   }
 }
 
+function fitCanvasH() {
+  if (window.innerWidth < 700) return 0;
+  const cardEl = document.querySelector('.card');
+  const legendEl = document.getElementById('legend');
+  const top = wrap.getBoundingClientRect().top + window.scrollY;
+  const legendH = legendEl.offsetHeight + 12;
+  const padB = parseFloat(getComputedStyle(cardEl).paddingBottom) || 10;
+  return Math.max(300, Math.round(window.innerHeight - top - legendH - padB - 4));
+}
+
 function layout() {
   const W = wrap.clientWidth;
-  const H = Math.max(430, Math.min(760, Math.round(W * (days <= 7 ? 0.95 : 0.72))));
+  const fitH = fitCanvasH();
+  const H = fitH ? Math.min(920, fitH) : Math.max(430, Math.min(760, Math.round(W * (days <= 7 ? 0.95 : 0.72))));
   const dpr = window.devicePixelRatio || 1;
   const key = W + 'x' + H + '@' + dpr;
   if (c.dataset.key !== key) {
@@ -951,6 +963,7 @@ function toggleHidden(id) {
   if (k > -1) dashHidden.splice(k, 1); else dashHidden.push(id);
   saveHidden();
   renderDash();
+  scheduleFit();
 }
 
 function dashTheme() {
@@ -1258,6 +1271,29 @@ function renderDash() {
   drawChips();
 }
 
+let fitT = 0;
+function scheduleFit() {
+  clearTimeout(fitT);
+  fitT = setTimeout(() => {
+    const grid = document.getElementById('dgrid');
+    const dash = document.getElementById('dash');
+    if (!grid || dash.hidden || dashCols() === 2) { if (grid) grid.style.gridAutoRows = ''; return; }
+    const footerEl = document.querySelector('footer');
+    const footH = footerEl ? footerEl.offsetHeight + 16 : 30;
+    const bodyPad = parseFloat(getComputedStyle(document.body).paddingBottom) || 14;
+    const cardEl = document.querySelector('.card');
+    const cardB = parseFloat(getComputedStyle(cardEl).paddingBottom) || 10;
+    const chips = document.querySelector('.dshow');
+    const gridTop = grid.getBoundingClientRect().top + window.scrollY;
+    const target = 2 * window.innerHeight - gridTop - chips.offsetHeight - 10 - cardB - footH - bodyPad - 10;
+    grid.style.gridAutoRows = DASH_ROW + 'px';
+    const rows = Math.max(1, Math.round((grid.offsetHeight + DASH_GAP) / (DASH_ROW + DASH_GAP)));
+    const rowH = Math.max(112, Math.min(280, Math.floor((target - DASH_GAP * (rows - 1)) / rows)));
+    grid.style.gridAutoRows = rowH + 'px';
+    paintDash();
+  }, 90);
+}
+
 function drawChips() {
   document.getElementById('dchips').innerHTML = DASH_ORDER.map(id => {
     const on = dashHidden.indexOf(id) < 0;
@@ -1348,6 +1384,7 @@ function initDashGrid() {
       renderDash();
     }
     if (rz) { rz = null; grid.classList.remove('editing'); }
+    scheduleFit();
   });
 
   grid.addEventListener('click', e => {
@@ -1365,6 +1402,7 @@ function initDashGrid() {
     clearTimeout(rt);
     rt = setTimeout(() => {
       if (payload && !document.getElementById('dash').hidden) renderDash();
+      scheduleFit();
     }, 180);
   });
 }
