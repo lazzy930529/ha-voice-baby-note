@@ -136,33 +136,62 @@
     border: 1px solid #d3e6db; padding: 4px 10px; border-radius: 999px; white-space: nowrap;
   }
   .wbtn:hover { background: #e3f0e9; }
-  .dgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .dgrid {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: 178px; gap: 8px;
+  }
+  .dgrid.editing {
+    background-image: repeating-linear-gradient(to right,
+      transparent 0, transparent calc(25% - 2px),
+      rgba(120, 170, 145, .14) calc(25% - 2px), rgba(120, 170, 145, .14) calc(25% - 1px));
+  }
   .dcard {
-    background: #fbfcfb; border: 1px solid #eef1ef; border-radius: 11px;
-    padding: 9px 10px 8px; min-width: 0;
+    position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    background: #fbfcfb; border: 1px solid #eef1ef; border-radius: 11px; padding: 6px 9px 4px;
+    transition: border-color .15s, box-shadow .15s;
   }
-  .dcard.wide { grid-column: span 2; }
-  .dtitle {
-    display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
-    font-size: 11.5px; color: #4d5a53; margin-bottom: 9px;
+  .dcard:hover { border-color: #dfe7e2; }
+  .dcard.dragging { opacity: .45; border-style: dashed; border-color: #a9cdb9; }
+  .dtitle { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #4d5a53; margin-bottom: 1px; }
+  .dtitle b { font-weight: 600; }
+  .dtitle em { margin-left: auto; font-style: normal; font-size: 10.5px; color: #8b968f; font-variant-numeric: tabular-nums; }
+  .grip {
+    cursor: grab; color: #c6d0ca; font-size: 12px; line-height: 1;
+    padding: 3px 2px 3px 0; touch-action: none; user-select: none; -webkit-user-select: none;
   }
-  .dtitle em { font-style: normal; font-size: 10.5px; color: #8b968f; font-variant-numeric: tabular-nums; }
-  .dbars { display: flex; align-items: flex-end; gap: 2px; height: 58px; }
-  .dcol { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 1.5px; }
-  .dcol i { display: block; flex: 1 1 0; min-width: 0; max-width: 11px; min-height: 0; border-radius: 2.5px 2.5px 1px 1px; }
-  .dcol > div > i { flex: none; width: 100%; border-radius: 0; max-width: none; }
-  .dxaxis { display: flex; gap: 2px; margin-top: 5px; }
-  .dxaxis span { flex: 1; min-width: 0; text-align: center; font-size: 9.5px; color: #9aa69f; white-space: nowrap; }
-  .dempty { font-size: 10.5px; color: #a5afaa; text-align: center; padding: 20px 0; }
-  .donutwrap { display: flex; align-items: center; gap: 14px; padding: 3px 2px 2px; }
-  .donut { width: 70px; height: 70px; border-radius: 50%; position: relative; flex: none; }
-  .donut::after { content: ''; position: absolute; inset: 18px; background: #fbfcfb; border-radius: 50%; }
-  .dlegend { display: flex; flex-direction: column; gap: 5px; font-size: 10.5px; color: #55625a; }
+  .grip:active { cursor: grabbing; }
+  .dchart { position: relative; flex: 1; min-height: 0; }
+  .dchart svg { display: block; }
+  .dtip {
+    position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; z-index: 6;
+    transform: translate(-50%, -100%); background: rgba(30, 38, 34, .95); color: #fff;
+    font-size: 10.5px; line-height: 1.45; padding: 5px 8px; border-radius: 7px; white-space: nowrap;
+    transition: opacity .12s;
+  }
+  .dtip.on { opacity: 1; }
+  .dtip .r { display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+  .dtip .r i { width: 6px; height: 6px; border-radius: 2px; display: inline-block; }
+  .dtip .r u { text-decoration: none; color: rgba(255, 255, 255, .72); }
+  .dcard .rsz {
+    position: absolute; right: 0; bottom: 0; width: 16px; height: 16px;
+    cursor: nwse-resize; touch-action: none;
+  }
+  .dcard .rsz::after {
+    content: ''; position: absolute; right: 4px; bottom: 4px; width: 6px; height: 6px;
+    border-right: 1.6px solid #c2cec7; border-bottom: 1.6px solid #c2cec7; border-radius: 1px;
+  }
+  .dempty { font-size: 10.5px; color: #a5afaa; text-align: center; padding: 34px 0; }
+  .donutwrap { flex: 1; display: flex; align-items: center; justify-content: center; gap: 18px; }
+  .donut { width: 82px; height: 82px; border-radius: 50%; position: relative; flex: none; }
+  .donut::after { content: ''; position: absolute; inset: 21px; background: #fbfcfb; border-radius: 50%; }
+  .dlegend { display: flex; flex-direction: column; gap: 6px; font-size: 10.5px; color: #55625a; }
   .dlegend i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; margin-right: 5px; }
-  .glist { display: flex; flex-direction: column; gap: 5px; padding: 1px 0 2px; }
-  .grow { display: flex; align-items: baseline; gap: 8px; font-size: 10.5px; color: #8b968f; }
-  .grow b { font-size: 12px; color: #26302b; font-variant-numeric: tabular-nums; }
-  .grow em { font-style: normal; margin-left: auto; color: #9aa69f; }
+  .dreset {
+    font-size: 11px; color: #6f7d75; background: #f4f7f5; border: 1px solid #e8ede9;
+    border-radius: 999px; padding: 3px 9px; cursor: pointer; font-family: inherit; white-space: nowrap;
+  }
+  .dreset:hover { background: #eef3f0; }
+  body.dashDrag, body.dashDrag * { user-select: none; -webkit-user-select: none; }
   canvas { display: block; width: 100%; border-radius: 10px; touch-action: none; }
   #tip {
     position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0;
@@ -185,7 +214,7 @@
     .legend { margin-left: 0; width: 100%; }
   }
   @media (max-width: 560px) {
-    .dgrid { grid-template-columns: 1fr; }
+    .dgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 172px; }
     .today { padding: 12px 13px 11px; }
     .today .v { font-size: 31px; }
     .today .stats { gap: 3px 13px; }
@@ -227,15 +256,20 @@
   body.night .dsub { color: #74817a; }
   body.night .wbtn { background: #15241d; border-color: #22332a; color: #9fd8b6; }
   body.night .dcard { background: #0d1210; border-color: #1b221e; }
+  body.night .dcard:hover { border-color: #24322b; }
+  body.night .dcard.dragging { border-color: #3d6a53; }
   body.night .dtitle { color: #a8b8af; }
   body.night .dtitle em { color: #74817a; }
-  body.night .dxaxis span { color: #6b7871; }
+  body.night .grip { color: #46524b; }
   body.night .dempty { color: #5f6c65; }
   body.night .donut::after { background: #0d1210; }
   body.night .dlegend { color: #9aaba2; }
-  body.night .grow { color: #7d8c84; }
-  body.night .grow b { color: #e2ece6; }
-  body.night .grow em { color: #6b7871; }
+  body.night .dreset { background: #141a17; border-color: #232d28; color: #a8b8af; }
+  body.night .dgrid.editing {
+    background-image: repeating-linear-gradient(to right,
+      transparent 0, transparent calc(25% - 2px),
+      rgba(120, 200, 165, .10) calc(25% - 2px), rgba(120, 200, 165, .10) calc(25% - 1px));
+  }
   body.night .pop { background: #141a17; border-color: #232d28; }
   body.night .pop h4 { color: #dbe6e0; }
   body.night .pop label { color: #a8b8af; }
@@ -333,6 +367,7 @@
     <div class="dhead">
       <span class="dt">数据看板</span>
       <span class="dsub" id="dsub">近 7 天</span>
+      <button class="dreset" id="dreset" hidden>布局复位</button>
       <a class="wbtn" href="https://feishu.doubao.com/base/OeACbDTlfaidDlsgV6Ncwxw4n1g" target="_blank" rel="noopener">飞书看板 ↗</a>
     </div>
     <div class="dgrid" id="dgrid"></div>
@@ -815,134 +850,425 @@ function fillBuckets(out, evs) {
   return out;
 }
 
-function xaxis(out) {
-  const step = Math.ceil(out.length / 7);
-  return '<div class="dxaxis">' + out.map((x, i) => {
-    const show = i % step === 0 || i === out.length - 1;
-    return '<span>' + (show ? (x.d.getMonth() + 1) + '/' + x.d.getDate() : '') + '</span>';
-  }).join('') + '</div>';
+/* ---------- 数据看板：4 格网格，可拖拽排序 / 拖角改宽 ---------- */
+const DASH_META = {
+  ml:     { title: '每日奶量', span: 2 },
+  feeds:  { title: '每日喂奶次数', span: 2 },
+  sleep:  { title: '每日睡眠', span: 2 },
+  pump:   { title: '每日泵奶', span: 2 },
+  poop:   { title: '每日排泄', span: 2 },
+  side:   { title: '喂奶侧别占比', span: 2 },
+  gap:    { title: '每日平均喂奶间隔', span: 2 },
+  weight: { title: '体重', span: 2 },
+  height: { title: '身高', span: 2 }
+};
+const DASH_ORDER = Object.keys(DASH_META);
+const dashCols = () => (window.innerWidth < 560 ? 2 : 4);
+
+function getLayout() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem('dashLayout') || 'null'); } catch (e) {}
+  const seen = {}, out = [];
+  (Array.isArray(raw) ? raw : []).forEach(it => {
+    if (!it || !DASH_META[it.id] || seen[it.id]) return;
+    seen[it.id] = 1;
+    out.push({ id: it.id, span: Math.min(4, Math.max(1, +it.span || DASH_META[it.id].span)) });
+  });
+  DASH_ORDER.forEach(id => { if (!seen[id]) out.push({ id: id, span: DASH_META[id].span }); });
+  return out;
+}
+let dashLayout = getLayout();
+function saveLayout() { try { localStorage.setItem('dashLayout', JSON.stringify(dashLayout)); } catch (e) {} }
+function layoutDirty() {
+  return dashLayout.map(x => x.id + ':' + x.span).join(',')
+    !== DASH_ORDER.map(id => id + ':' + DASH_META[id].span).join(',');
 }
 
-let BAR_MAX = 11;
-function barWidth() { return 'max-width:' + BAR_MAX + 'px'; }
-
-function barsHTML(out, vals, colorFn) {
-  const m = Math.max(1, ...vals);
-  return '<div class="dbars">' + out.map((x, i) => {
-    const v = vals[i];
-    const h = v > 0 ? Math.max(3, v / m * 100) : 0;
-    return '<div class="dcol"><i style="height:' + h + '%;' + barWidth()
-      + ';background:' + colorFn(v, i) + '"></i></div>';
-  }).join('') + '</div>' + xaxis(out);
+function dashTheme() {
+  const n = document.body.classList.contains('night');
+  return {
+    grid: n ? '#1a231e' : '#f0f3f1',
+    axis: n ? '#6b7871' : '#9aa69f',
+    line: n ? '#26332d' : '#dfe6e2',
+    dot:  n ? '#0d1210' : '#fbfcfb'
+  };
+}
+function niceStep(raw) {
+  if (!(raw > 0)) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / p;
+  const m = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
+  return m * p;
+}
+function fmtTick(v, step) {
+  if (step >= 1) return String(Math.round(v));
+  return v.toFixed(step >= 0.1 ? 1 : 2).replace(/\.?0+$/, '');
+}
+function fmtVal(v, step) {
+  if (Math.abs(v - Math.round(v)) < 1e-6) return String(Math.round(v));
+  return v.toFixed(1);
 }
 
-function stackHTML(out, a, b, ca, cb) {
-  const m = Math.max(1, ...out.map((x, i) => a[i] + b[i]));
-  return '<div class="dbars">' + out.map((x, i) => {
-    const tot = a[i] + b[i];
-    const h = tot > 0 ? Math.max(3, tot / m * 100) : 0;
-    const hb = tot > 0 ? b[i] / tot * 100 : 0;
-    return '<div class="dcol"><div style="width:100%;' + barWidth() + ';height:' + h
-      + '%;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;border-radius:2.5px 2.5px 1px 1px">'
-      + (b[i] ? '<i style="height:' + hb + '%;background:' + cb + '"></i>' : '')
-      + (a[i] ? '<i style="height:' + (100 - hb) + '%;background:' + ca + '"></i>' : '')
-      + '</div></div>';
-  }).join('') + '</div>' + xaxis(out);
+/* --- 每张卡的图数据 --- */
+function dashSpecs(out) {
+  const sum = a => a.reduce((x, y) => x + y, 0);
+  const evs = (payload && payload.events) || [];
+  const L = out.map(x => (x.d.getMonth() + 1) + '/' + x.d.getDate());
+  const S = {};
+
+  const ml = out.map(x => x.ml);
+  S.ml = { labels: L, kind: 'bar', unit: 'ml',
+    series: [{ name: '奶量', color: '#efc57e', values: ml }],
+    note: '共 ' + Math.round(sum(ml)) + ' ml' };
+
+  S.feeds = { labels: L, kind: 'stack', unit: '次',
+    series: [
+      { name: '母乳', color: '#f0cf94', values: out.map(x => x.bm) },
+      { name: '配方奶', color: '#e8964a', values: out.map(x => x.fm) }
+    ],
+    note: '母乳 ' + sum(out.map(x => x.bm)) + ' · 配方奶 ' + sum(out.map(x => x.fm)) };
+
+  const sl = out.map(x => Math.round((x.sleep || 0) * 10) / 10);
+  S.sleep = { labels: L, kind: 'line', unit: 'h',
+    series: [{ name: '睡眠', color: COLORS['睡眠'], values: sl }],
+    note: '共 ' + sum(sl).toFixed(1) + ' h' };
+
+  const pv = out.map(x => x.pumpMl);
+  S.pump = { labels: L, kind: 'bar', unit: 'ml',
+    series: [{ name: '泵奶', color: COLORS['泵奶'], values: pv }],
+    note: '共 ' + Math.round(sum(pv)) + ' ml' };
+
+  S.poop = { labels: L, kind: 'group', unit: '次',
+    series: [
+      { name: '尿', color: COLORS['尿尿'], values: out.map(x => x.pee) },
+      { name: '便', color: COLORS['便便'], values: out.map(x => x.poo) }
+    ],
+    note: '尿 ' + sum(out.map(x => x.pee)) + ' · 便 ' + sum(out.map(x => x.poo)) };
+
+  const cnt = { '左侧': 0, '右侧': 0, '双侧': 0 };
+  for (const e of evs) if (e.kind === '喂奶' && e.side) cnt[e.side] = (cnt[e.side] || 0) + 1;
+  S.side = { kind: 'donut', cnt: cnt, note: (cnt['左侧'] + cnt['右侧'] + cnt['双侧']) + ' 次' };
+
+  const cfg = getCfg();
+  const gaps = out.map(x => (x.gapCnt ? x.gapSum / x.gapCnt : 0));
+  const gCnt = sum(out.map(x => x.gapCnt));
+  S.gap = { labels: L, kind: 'bar', unit: 'h',
+    color: v => (v >= cfg.alert ? '#c0392b' : v >= cfg.warn ? '#c9721c' : '#7fb194'),
+    series: [{ name: '平均间隔', color: '#7fb194', values: gaps }],
+    note: gCnt ? '均值 ' + (sum(out.map(x => x.gapSum)) / gCnt).toFixed(1) + ' h' : '' };
+
+  const growth = (kind, unit, color) => {
+    const pts = evs.filter(e => e.kind === kind && +e.value)
+      .map(e => ({ t: parse(e.start), v: +e.value }))
+      .sort((a, b) => a.t - b.t);
+    const arr = [];
+    pts.forEach(p => {
+      if (arr.length && p.t - arr[arr.length - 1].t < 21600000) { arr[arr.length - 1] = p; return; }
+      arr.push(p);
+    });
+    const last = arr.slice(-14);
+    return {
+      labels: last.map(p => (p.t.getMonth() + 1) + '/' + p.t.getDate()),
+      kind: 'line', unit: unit, zero: false,
+      series: [{ name: kind, color: color, values: last.map(p => p.v) }],
+      note: last.length ? '最新 ' + last[last.length - 1].v + ' ' + unit : '窗口内没有记录'
+    };
+  };
+  S.weight = growth('体重', 'kg', '#c98b5e');
+  S.height = growth('身高', 'cm', '#6f95bd');
+  return S;
 }
 
-function groupHTML(out, a, b, ca, cb) {
-  const m = Math.max(1, ...a, ...b);
-  const bar = (v, c) => '<i style="height:' + (v > 0 ? Math.max(3, v / m * 100) : 0)
-    + '%;' + barWidth() + ';background:' + c + '"></i>';
-  return '<div class="dbars">' + out.map((x, i) =>
-    '<div class="dcol">' + bar(a[i], ca) + bar(b[i], cb) + '</div>').join('') + '</div>' + xaxis(out);
+/* --- 单张图 --- */
+function renderChart(box, s) {
+  box.innerHTML = '';
+  box._spec = s;
+  if (s.kind === 'donut') { box.innerHTML = donutHTML(s); return; }
+  const W = Math.round(box.clientWidth), H = Math.round(box.clientHeight);
+  if (W < 60 || H < 46) return;
+  const n = s.labels.length;
+  if (!n || !s.series.some(se => se.values.some(v => v > 0))) {
+    box.innerHTML = '<div class="dempty">窗口内没有数据</div>';
+    return;
+  }
+  const th = dashTheme();
+  const padL = 30, padR = 16, padT = 10, padB = 15;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const band = pw / n;
+  const X = i => padL + band * (i + 0.5);
+
+  let vmax = 0, vmin = 0;
+  if (s.kind === 'stack') {
+    for (let i = 0; i < n; i++) vmax = Math.max(vmax, s.series.reduce((a, se) => a + (se.values[i] || 0), 0));
+  } else {
+    s.series.forEach(se => se.values.forEach(v => { if (v > vmax) vmax = v; }));
+    if (s.zero === false) {
+      vmin = Math.min(...s.series[0].values);
+      if (vmax - vmin < 1e-6) { vmax += 1; vmin = Math.max(0, vmin - 1); }
+      const pp = (vmax - vmin) * 0.20;
+      vmax += pp; vmin = Math.max(0, vmin - pp);
+    }
+  }
+  let step = niceStep((vmax - vmin) / 3 || 1);
+  vmin = Math.floor(vmin / step) * step;
+  vmax = Math.ceil(vmax / step) * step;
+  if (vmax <= vmin) vmax = vmin + step;
+  const span = vmax - vmin;
+  const Y = v => padT + ph - (v - vmin) / span * ph;
+  const bottom = padT + ph;
+
+  const parts = [];
+  parts.push('<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" style="touch-action:none">');
+  for (let v = vmin; v <= vmax + 1e-9; v += step) {
+    const y = Math.round(Y(v)) + .5;
+    parts.push('<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y
+      + '" stroke="' + (Math.abs(v - vmin) < 1e-9 ? th.line : th.grid) + '" stroke-width="1"/>');
+    parts.push('<text x="' + (padL - 6) + '" y="' + (y + 3.2) + '" text-anchor="end" font-size="9" fill="'
+      + th.axis + '">' + fmtTick(v, step) + '</text>');
+  }
+
+  const bw = Math.max(2, Math.min(band * 0.58, 24));
+  if (s.kind === 'bar') {
+    const se = s.series[0];
+    se.values.forEach((v, i) => {
+      if (!(v > 0)) return;
+      const h = Math.max(2, (v - vmin) / span * ph);
+      parts.push('<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + (bottom - h).toFixed(1)
+        + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2.5" fill="'
+        + (s.color ? s.color(v, i) : se.color) + '"/>');
+    });
+  } else if (s.kind === 'stack') {
+    s.labels.forEach((_, i) => {
+      const tot = s.series.reduce((a, se) => a + (se.values[i] || 0), 0);
+      if (!(tot > 0)) return;
+      let acc = 0;
+      const hTot = Math.max(2, (tot - vmin) / span * ph);
+      const x = X(i) - bw / 2;
+      s.series.slice().reverse().forEach(se => {
+        const v = se.values[i] || 0;
+        if (!(v > 0)) return;
+        const h = v / tot * hTot;
+        const y = bottom - acc - h;
+        const first = !acc;
+        parts.push('<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1)
+          + '" height="' + (h + .4).toFixed(1) + '" fill="' + se.color + '"'
+          + (first ? ' rx="2.5"' : '') + '/>');
+        acc += h;
+      });
+    });
+  } else if (s.kind === 'group') {
+    const gb = Math.max(2, Math.min(band * 0.30, 11));
+    s.labels.forEach((_, i) => {
+      s.series.forEach((se, k) => {
+        const v = se.values[i] || 0;
+        if (!(v > 0)) return;
+        const h = Math.max(2, (v - vmin) / span * ph);
+        const x = X(i) - gb - 0.8 + k * (gb + 1.6);
+        parts.push('<rect x="' + x.toFixed(1) + '" y="' + (bottom - h).toFixed(1) + '" width="'
+          + gb.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + se.color + '"/>');
+      });
+    });
+  } else if (s.kind === 'line') {
+    const se = s.series[0];
+    const pts = se.values.map((v, i) => [X(i), Y(v)]);
+    if (pts.length > 1) {
+      const d = 'M' + pts[0][0].toFixed(1) + ',' + bottom.toFixed(1)
+        + 'L' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('L')
+        + 'L' + pts[pts.length - 1][0].toFixed(1) + ',' + bottom.toFixed(1) + 'Z';
+      parts.push('<path d="' + d + '" fill="' + se.color + '" opacity=".13"/>');
+      parts.push('<polyline points="' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')
+        + '" fill="none" stroke="' + se.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>');
+    }
+    pts.forEach(p => {
+      parts.push('<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="2.9" fill="'
+        + se.color + '" stroke="' + th.dot + '" stroke-width="1.4"/>');
+    });
+  }
+
+  const xs = Math.max(1, Math.ceil(n / 6));
+  let lastX = -999;
+  for (let i = 0; i < n; i++) {
+    if (!(i === 0 || i === n - 1 || i % xs === 0)) continue;
+    const x = X(i);
+    if (x - lastX < 26) continue;
+    parts.push('<text x="' + x.toFixed(1) + '" y="' + (H - 3) + '" text-anchor="middle" font-size="9" fill="'
+      + th.axis + '">' + s.labels[i] + '</text>');
+    lastX = x;
+  }
+
+  parts.push('<line class="guide" x1="0" x2="0" y1="' + padT + '" y2="' + bottom
+    + '" stroke="' + (document.body.classList.contains('night') ? '#4a6b5a' : '#a9c4b5')
+    + '" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>');
+  parts.push('</svg>');
+  box.innerHTML = parts.join('');
+  box._geo = { padL: padL, band: band, n: n };
+  bindTip(box, s);
 }
 
-function cardHTML(title, note, body, wide) {
-  return '<div class="dcard' + (wide ? ' wide' : '') + '">'
-    + '<div class="dtitle"><span>' + title + '</span><em>' + note + '</em></div>' + body + '</div>';
+function donutHTML(s) {
+  const cnt = s.cnt;
+  const keys = Object.keys(cnt).filter(k => cnt[k] > 0);
+  const total = keys.reduce((a, k) => a + cnt[k], 0);
+  if (!total) return '<div class="dempty">窗口内没有侧别记录</div>';
+  let acc = 0;
+  const stops = keys.map(k => {
+    const a = acc / total * 100; acc += cnt[k];
+    return SIDE_COLORS[k] + ' ' + a.toFixed(1) + '% ' + (acc / total * 100).toFixed(1) + '%';
+  }).join(', ');
+  const legend = keys.map(k => '<span><i style="background:' + SIDE_COLORS[k] + '"></i>'
+    + k + ' ' + cnt[k] + ' 次 · ' + Math.round(cnt[k] / total * 100) + '%</span>').join('');
+  return '<div class="donutwrap"><div class="donut" style="background:conic-gradient(' + stops
+    + ')"></div><div class="dlegend">' + legend + '</div></div>';
 }
 
+function bindTip(box, s) {
+  const geo = box._geo;
+  const tip = document.createElement('div');
+  tip.className = 'dtip';
+  box.appendChild(tip);
+  const guide = box.querySelector('.guide');
+  const hide = () => { tip.classList.remove('on'); if (guide) guide.setAttribute('opacity', '0'); };
+  const move = ev => {
+    const r = box.getBoundingClientRect();
+    let i = Math.floor((ev.clientX - r.left - geo.padL) / geo.band);
+    i = Math.max(0, Math.min(geo.n - 1, i));
+    const px = geo.padL + geo.band * (i + 0.5);
+    const py = ev.clientY - r.top;
+    let html = '<b>' + s.labels[i] + '</b>';
+    s.series.forEach((se, k) => {
+      const v = se.values[i];
+      if (v === undefined) return;
+      html += '<div class="r"><i style="background:' + (k === 0 && s.color ? s.color(v, i) : se.color)
+        + '"></i><u>' + se.name + '</u>' + fmtVal(v) + (s.unit ? ' ' + s.unit : '') + '</div>';
+    });
+    tip.innerHTML = html;
+    tip.classList.add('on');
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.max(tw / 2 + 3, Math.min(box.clientWidth - tw / 2 - 3, px)) + 'px';
+    tip.style.top = Math.max(30, py - 6) + 'px';
+    if (guide) { guide.setAttribute('x1', px); guide.setAttribute('x2', px); guide.setAttribute('opacity', '1'); }
+  };
+  box.onpointermove = move;
+  box.onpointerdown = ev => { box._pin = 1; move(ev); };
+  box.onpointerleave = () => { if (!box._pin) hide(); };
+  box.addEventListener('pointerdown', () => {
+    clearTimeout(box._pinT);
+    box._pinT = setTimeout(() => { box._pin = 0; hide(); }, 3500);
+  });
+}
+
+/* --- 渲染 --- */
+let dashSpecCache = null;
 function renderDash() {
   const sec = document.getElementById('dash');
   if (!payload || !payload.events || !payload.events.length) { sec.hidden = true; return; }
-  BAR_MAX = days <= 7 ? 26 : days <= 14 ? 18 : 11;
   const out = fillBuckets(bucketDays(days), payload.events);
-  const evs = payload.events;
-  const sum = (arr) => arr.reduce((a, b) => a + b, 0);
-  const cards = [];
-
-  // 每日奶量
-  const ml = out.map(x => x.ml);
-  cards.push(cardHTML('每日奶量', '共 ' + Math.round(sum(ml)) + ' ml',
-    barsHTML(out, ml, () => '#efc57e')));
-
-  // 每日喂奶次数（母乳 / 配方奶堆叠）
-  cards.push(cardHTML('每日喂奶次数', '母乳 ' + sum(out.map(x => x.bm)) + ' · 配方奶 ' + sum(out.map(x => x.fm)),
-    stackHTML(out, out.map(x => x.bm), out.map(x => x.fm), '#f0cf94', '#e8964a')));
-
-  // 每日睡眠
-  const sl = out.map(x => x.sleep);
-  cards.push(cardHTML('每日睡眠', '共 ' + sum(sl).toFixed(1) + ' h',
-    barsHTML(out, sl, () => COLORS['睡眠'])));
-
-  // 每日泵奶
-  const pm = out.map(x => x.pumpMl);
-  cards.push(cardHTML('每日泵奶', '共 ' + Math.round(sum(pm)) + ' ml',
-    barsHTML(out, pm, () => COLORS['泵奶'])));
-
-  // 每日排泄
-  cards.push(cardHTML('每日排泄', '尿 ' + sum(out.map(x => x.pee)) + ' · 便 ' + sum(out.map(x => x.poo)),
-    groupHTML(out, out.map(x => x.pee), out.map(x => x.poo), COLORS['尿尿'], COLORS['便便'])));
-
-  // 喂奶侧别占比
-  const cnt = { '左侧': 0, '右侧': 0, '双侧': 0 };
-  for (const e of evs) {
-    if (e.kind !== '喂奶' || !e.side) continue;
-    if (cnt[e.side] === undefined) cnt[e.side] = 0;
-    cnt[e.side]++;
-  }
-  const sides = Object.keys(cnt).filter(k => cnt[k] > 0);
-  const sideTotal = sum(sides.map(k => cnt[k]));
-  if (!sideTotal) {
-    cards.push(cardHTML('喂奶侧别占比', '', '<div class="dempty">窗口内没有侧别记录</div>'));
-  } else {
-    let acc = 0;
-    const stops = sides.map(k => {
-      const a = acc / sideTotal * 100; acc += cnt[k];
-      return SIDE_COLORS[k] + ' ' + a.toFixed(1) + '% ' + (acc / sideTotal * 100).toFixed(1) + '%';
-    }).join(', ');
-    const legend = sides.map(k => '<span><i style="background:' + SIDE_COLORS[k] + '"></i>'
-      + k + ' ' + Math.round(cnt[k] / sideTotal * 100) + '%</span>').join('');
-    cards.push(cardHTML('喂奶侧别占比', sideTotal + ' 次',
-      '<div class="donutwrap"><div class="donut" style="background:conic-gradient(' + stops
-      + ')"></div><div class="dlegend">' + legend + '</div></div>'));
-  }
-
-  // 每日平均喂奶间隔（按预警阈值上色）
-  const cfg = getCfg();
-  const gaps = out.map(x => x.gapCnt ? x.gapSum / x.gapCnt : 0);
-  const gapAvg = sum(out.map(x => x.gapSum)) / Math.max(1, sum(out.map(x => x.gapCnt)));
-  cards.push(cardHTML('每日平均喂奶间隔',
-    sum(out.map(x => x.gapCnt)) ? '均值 ' + gapAvg.toFixed(1) + ' h · 橙 ' + cfg.warn + ' / 红 ' + cfg.alert : '',
-    barsHTML(out, gaps, v => v >= cfg.alert ? '#c0392b' : v >= cfg.warn ? '#c9721c' : '#7fb194')));
-
-  // 生长记录
-  const grow = evs.filter(e => (e.kind === '体重' || e.kind === '身高') && e.value)
-    .sort((a, b) => parse(a.start) - parse(b.start)).slice(-6);
-  cards.push(cardHTML('生长记录', '',
-    grow.length
-      ? '<div class="glist">' + grow.map(e => {
-          const d = parse(e.start);
-          return '<div class="grow"><span>' + (d.getMonth() + 1) + '/' + d.getDate() + ' '
-            + pad(d.getHours()) + ':' + pad(d.getMinutes()) + '</span>'
-            + '<b>' + e.value + (e.kind === '体重' ? ' kg' : ' cm') + '</b><em>' + e.kind + '</em></div>';
-        }).join('') + '</div>'
-      : '<div class="dempty">窗口内没有记录，切 30 天看看</div>'));
-
-  document.getElementById('dgrid').innerHTML = cards.join('');
+  dashSpecCache = dashSpecs(out);
+  const cols = dashCols();
+  document.getElementById('dgrid').innerHTML = dashLayout.map(it => {
+    const meta = DASH_META[it.id];
+    const spec = dashSpecCache[it.id] || {};
+    const span = Math.min(it.span, cols);
+    return '<div class="dcard" data-id="' + it.id + '" style="grid-column: span ' + span + '">'
+      + '<div class="dtitle"><span class="grip" title="按住拖动排序">⠿</span><b>' + meta.title
+      + '</b><em>' + (spec.note || '') + '</em></div>'
+      + '<div class="dchart"></div><span class="rsz" title="拖动改宽度"></span></div>';
+  }).join('');
   document.getElementById('dsub').textContent = '近 ' + days + ' 天';
+  document.getElementById('dreset').hidden = !layoutDirty();
   sec.hidden = false;
+  paintDash();
+}
+
+function paintDash() {
+  document.querySelectorAll('#dgrid .dcard').forEach(c => {
+    const box = c.querySelector('.dchart');
+    const spec = dashSpecCache && dashSpecCache[c.dataset.id];
+    if (box && spec) renderChart(box, spec);
+  });
+}
+
+function initDashGrid() {
+  const grid = document.getElementById('dgrid');
+  let dragId = null, rz = null;
+
+  grid.addEventListener('pointerdown', e => {
+    const grip = e.target.closest('.grip');
+    const handle = e.target.closest('.rsz');
+    if (grip) {
+      const card = grip.closest('.dcard');
+      dragId = card.dataset.id;
+      card.classList.add('dragging');
+      grid.classList.add('editing');
+      document.body.classList.add('dashDrag');
+      e.preventDefault();
+      return;
+    }
+    if (handle) {
+      const card = handle.closest('.dcard');
+      const gr = grid.getBoundingClientRect();
+      const cols = dashCols();
+      const colW = (gr.width - 8 * (cols - 1)) / cols;
+      const it = dashLayout.find(x => x.id === card.dataset.id);
+      rz = { id: card.dataset.id, left: card.getBoundingClientRect().left, colW: colW, span: it ? it.span : 2 };
+      grid.classList.add('editing');
+      e.preventDefault();
+    }
+  });
+
+  document.addEventListener('pointermove', e => {
+    if (dragId) {
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const card = el && el.closest ? el.closest('.dcard') : null;
+      if (card && card.dataset.id !== dragId) {
+        const from = dashLayout.findIndex(x => x.id === dragId);
+        const to = dashLayout.findIndex(x => x.id === card.dataset.id);
+        if (from > -1 && to > -1 && from !== to) {
+          const it = dashLayout.splice(from, 1)[0];
+          dashLayout.splice(to, 0, it);
+          saveLayout();
+          renderDash();
+          const cur = grid.querySelector('.dcard[data-id="' + dragId + '"]');
+          if (cur) cur.classList.add('dragging');
+        }
+      }
+      return;
+    }
+    if (rz) {
+      const cols = dashCols();
+      const span = Math.max(1, Math.min(cols, Math.round((e.clientX - rz.left + 8) / (rz.colW + 8))));
+      const it = dashLayout.find(x => x.id === rz.id);
+      if (it && it.span !== span) {
+        it.span = span;
+        saveLayout();
+        renderDash();
+      }
+    }
+  });
+
+  document.addEventListener('pointerup', () => {
+    if (dragId) {
+      dragId = null;
+      grid.classList.remove('editing');
+      document.body.classList.remove('dashDrag');
+      renderDash();
+    }
+    if (rz) { rz = null; grid.classList.remove('editing'); }
+  });
+
+  document.getElementById('dreset').addEventListener('click', () => {
+    dashLayout = DASH_ORDER.map(id => ({ id: id, span: DASH_META[id].span }));
+    saveLayout();
+    renderDash();
+  });
+
+  let rt = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => {
+      if (payload && !document.getElementById('dash').hidden) renderDash();
+    }, 180);
+  });
 }
 
 function roundRect(x, y, w, h, r) {
@@ -1229,6 +1555,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sv.hidden
 setInterval(tickSV, 1000);
 setInterval(nightCheck, 30000);
 
+initDashGrid();
 load(false);
 </script>
 
