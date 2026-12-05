@@ -48,6 +48,7 @@
     font-size: 12px; padding: 4px 10px; border-radius: 999px;
     white-space: nowrap; flex: 0 0 auto;
   }
+  body.night .chip[data-k="便便"] .sw { background: #c48a52 !important; }
   .chip .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
   .chip.off { color: #b2bbb5; background: #f4f6f5; border-color: #f0f2f1; text-decoration: line-through; }
   .chip.off .sw { background: #ccd3ce !important; }
@@ -196,11 +197,6 @@
   .donut::after { content: ''; position: absolute; inset: 21px; background: #fbfcfb; border-radius: 50%; }
   .dlegend { display: flex; flex-direction: column; gap: 6px; font-size: 10.5px; color: #55625a; }
   .dlegend i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; margin-right: 5px; }
-  .dreset {
-    font-size: 11px; color: #6f7d75; background: #f4f7f5; border: 1px solid #e8ede9;
-    border-radius: 999px; padding: 3px 9px; cursor: pointer; font-family: inherit; white-space: nowrap;
-  }
-  .dreset:hover { background: #eef3f0; }
   .dshow {
     display: flex; align-items: flex-start; gap: 8px; margin-top: 10px;
     padding-top: 10px; border-top: 1px dashed #eef1ef;
@@ -246,7 +242,7 @@
   }
   @media (max-width: 699px) {
     .dgrid { --cols: 2; grid-auto-rows: 172px; }
-    .dgrid .grip, .dgrid .rsz, .dgrid .dhide, .dreset { display: none !important; }
+    .dgrid .grip, .dgrid .rsz, .dgrid .dhide { display: none !important; }
   }
   @media (min-width: 700px) and (max-width: 999px) {
     .dgrid { --cols: 4; }
@@ -301,7 +297,6 @@
   body.night .dempty { color: #5f6c65; }
   body.night .donut::after { background: #0d1210; }
   body.night .dlegend { color: #9aaba2; }
-  body.night .dreset { background: #141a17; border-color: #232d28; color: #a8b8af; }
   body.night .dshow { border-top-color: #1b221e; }
   body.night .dshow > span { color: #74817a; }
   body.night .dchip { background: #121815; border-color: #212a26; color: #b4c3ba; }
@@ -423,7 +418,6 @@
     <div class="dhead">
       <span class="dt">数据看板</span>
       <span class="dsub" id="dsub">近 7 天</span>
-      <button class="dreset" id="dreset" hidden>布局复位</button>
       <a class="wbtn" href="https://feishu.doubao.com/base/OeACbDTlfaidDlsgV6Ncwxw4n1g" target="_blank" rel="noopener">飞书看板 ↗</a>
     </div>
     <div class="dgrid" id="dgrid"></div>
@@ -445,6 +439,8 @@
 
 <script>
 const DAY_MS = 86400000;
+const NIGHT_COLOR = { '便便': '#c48a52' };
+const colorOf = k => (document.body.classList.contains('night') && NIGHT_COLOR[k]) ? NIGHT_COLOR[k] : (COLORS[k] || '#b9c4bd');
 const COLORS = {
   '睡眠': '#a6d8bd',
   '睡眠未闭': '#cfe9dc',
@@ -772,7 +768,7 @@ function draw() {
     const cellShort = Math.min(pxd, pxh / 2);
     const r = Math.max(2, cellShort * 0.42);
     ctx.globalAlpha = d.e.kind === '尿尿' ? .8 : 1;
-    ctx.fillStyle = COLORS[d.e.kind] || '#b9c4bd';
+    ctx.fillStyle = colorOf(d.e.kind);
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
     ctx.strokeStyle = night ? 'rgba(8, 12, 10, .7)' : 'rgba(255, 255, 255, .9)';
@@ -835,7 +831,8 @@ function buildLegend() {
     b.type = 'button';
     const isOff = s.kinds.every(k => hidden.has(k));
     b.className = 'chip' + (isOff ? ' off' : '');
-    b.innerHTML = '<i class="sw" style="background:' + COLORS[s.kinds[0]] + '"></i>' + s.name;
+    b.setAttribute('data-k', s.kinds[0]);
+    b.innerHTML = '<i class="sw" style="background:' + colorOf(s.kinds[0]) + '"></i>' + s.name;
     b.addEventListener('click', () => {
       const nowOff = s.kinds.every(k => hidden.has(k));
       if (nowOff) s.kinds.forEach(k => hidden.delete(k));
@@ -912,10 +909,10 @@ function fillBuckets(out, evs) {
 
 /* ---------- 数据看板：6 格网格，可拖拽排序 / 拖角改宽高 / 可隐藏 ---------- */
 const DASH_META = {
-  ml:     { title: '每日奶量', span: 2, rows: 1 },
+  ml:     { title: '每日喂奶量', span: 2, rows: 1 },
   feeds:  { title: '每日喂奶次数', span: 2, rows: 1 },
   sleep:  { title: '每日睡眠', span: 2, rows: 1 },
-  pump:   { title: '每日泵奶', span: 2, rows: 1 },
+  pump:   { title: '每日泵奶量', span: 2, rows: 1 },
   poop:   { title: '每日排泄', span: 2, rows: 1 },
   side:   { title: '喂奶侧别占比', span: 2, rows: 1 },
   gap:    { title: '每日平均喂奶间隔', span: 2, rows: 1 },
@@ -951,10 +948,6 @@ let dashLayout = getLayout();
 let dashHidden = getHidden();
 function saveLayout() { try { localStorage.setItem('dashLayout6', JSON.stringify(dashLayout)); } catch (e) {} }
 function saveHidden() { try { localStorage.setItem('dashHidden', JSON.stringify(dashHidden)); } catch (e) {} }
-function layoutDirty() {
-  return dashLayout.map(x => x.id + ':' + x.span + 'x' + x.rows).join(',')
-    !== DASH_ORDER.map(id => id + ':' + DASH_META[id].span + 'x1').join(',');
-}
 function toggleHidden(id) {
   const k = dashHidden.indexOf(id);
   if (k > -1) dashHidden.splice(k, 1); else dashHidden.push(id);
@@ -1012,7 +1005,7 @@ function dashSpecs(out) {
     note: '共 ' + sum(sl).toFixed(1) + ' h' };
 
   const pv = out.map(x => x.pumpMl);
-  S.pump = { labels: L, kind: 'bar', unit: 'ml',
+  S.pump = { labels: L, kind: 'line', unit: 'ml',
     series: [{ name: '泵奶', color: COLORS['泵奶'], values: pv }],
     note: '共 ' + Math.round(sum(pv)) + ' ml' };
 
@@ -1262,7 +1255,6 @@ function renderDash() {
       + '</div>';
   }).join('') : '<div class="dempty" style="grid-column:1/-1;padding:40px 0">图表全部隐藏了，在下面「图表展示」里勾回来</div>';
   document.getElementById('dsub').textContent = '近 ' + days + ' 天';
-  document.getElementById('dreset').hidden = !layoutDirty();
   sec.hidden = false;
   paintDash();
   drawChips();
@@ -1368,13 +1360,6 @@ function initDashGrid() {
   document.getElementById('dchips').addEventListener('click', e => {
     const b = e.target.closest('[data-chip]');
     if (b) toggleHidden(b.getAttribute('data-chip'));
-  });
-
-  document.getElementById('dreset').addEventListener('click', () => {
-    if (dashCols() === 2) return;
-    dashLayout = DASH_ORDER.map(id => ({ id: id, span: DASH_META[id].span, rows: 1 }));
-    saveLayout();
-    renderDash();
   });
 
   let rt = 0;
