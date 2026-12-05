@@ -146,8 +146,18 @@ def to_ms(v):
     return int(d.timestamp() * 1000) if d else None
 
 
-FIELDS = ['记录时间', '结束时间', '类型', '奶量(ml)', '毫升(ml)', '时长(分钟)', '侧别', '水量(ml)',
+FIELDS = ['记录时间', '结束时间', '类型', '奶种', '奶量(ml)', '毫升(ml)', '时长(分钟)', '侧别', '水量(ml)',
           '体温(℃)', '体重(kg)', '身高(cm)', '原话']
+
+
+def _infer_feed_kind(x):
+    """喂养表里手动补录没填「类型」的行：按原话/数值补一个，避免被时间轴漏掉。"""
+    raw = x.get('原话') or ''
+    if '吐奶' in raw:
+        return '吐奶'
+    if x.get('奶量(ml)') or x.get('侧别') or x.get('奶种') or x.get('时长(分钟)'):
+        return '喂奶'
+    return None
 
 
 def _read_table(name, tid):
@@ -183,6 +193,8 @@ def _read_table(name, tid):
                 except Exception:
                     v = None
             item[k] = v
+        if name == '喂养' and not item.get('类型'):
+            item['类型'] = _infer_feed_kind(item)
         out.append(item)
     return out
 
