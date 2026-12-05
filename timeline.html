@@ -566,7 +566,7 @@ function fitCanvasH() {
   const padB = parseFloat(getComputedStyle(cardEl).paddingBottom) || 10;
   let h = window.innerHeight - top - legendH - padB - 4;
   // 竖屏平板：画布别拉太满，屏底留给数据看板露出头（约 15% 屏高）
-  if (window.innerWidth <= 900) h -= Math.round(window.innerHeight * 0.15);
+  if (window.innerWidth <= 900) h -= 92;
   return Math.max(300, Math.round(h));
 }
 
