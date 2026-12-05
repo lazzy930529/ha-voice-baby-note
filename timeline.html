@@ -137,13 +137,14 @@
   }
   .wbtn:hover { background: #e3f0e9; }
   .dgrid {
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    --cols: 4;
+    display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
     grid-auto-rows: 178px; gap: 8px;
   }
   .dgrid.editing {
     background-image: repeating-linear-gradient(to right,
-      transparent 0, transparent calc(25% - 2px),
-      rgba(120, 170, 145, .14) calc(25% - 2px), rgba(120, 170, 145, .14) calc(25% - 1px));
+      transparent 0, transparent calc(100% / var(--cols) - 2px),
+      rgba(120, 170, 145, .14) calc(100% / var(--cols) - 2px), rgba(120, 170, 145, .14) calc(100% / var(--cols) - 1px));
   }
   .dcard {
     position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
@@ -214,7 +215,7 @@
     .legend { margin-left: 0; width: 100%; }
   }
   @media (max-width: 560px) {
-    .dgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 172px; }
+    .dgrid { --cols: 2; grid-auto-rows: 172px; }
     .today { padding: 12px 13px 11px; }
     .today .v { font-size: 31px; }
     .today .stats { gap: 3px 13px; }
@@ -267,8 +268,8 @@
   body.night .dreset { background: #141a17; border-color: #232d28; color: #a8b8af; }
   body.night .dgrid.editing {
     background-image: repeating-linear-gradient(to right,
-      transparent 0, transparent calc(25% - 2px),
-      rgba(120, 200, 165, .10) calc(25% - 2px), rgba(120, 200, 165, .10) calc(25% - 1px));
+      transparent 0, transparent calc(100% / var(--cols) - 2px),
+      rgba(120, 200, 165, .10) calc(100% / var(--cols) - 2px), rgba(120, 200, 165, .10) calc(100% / var(--cols) - 1px));
   }
   body.night .pop { background: #141a17; border-color: #232d28; }
   body.night .pop h4 { color: #dbe6e0; }
@@ -971,7 +972,8 @@ function dashSpecs(out) {
       labels: last.map(p => (p.t.getMonth() + 1) + '/' + p.t.getDate()),
       kind: 'line', unit: unit, zero: false,
       series: [{ name: kind, color: color, values: last.map(p => p.v) }],
-      note: last.length ? '最新 ' + last[last.length - 1].v + ' ' + unit : '窗口内没有记录'
+      note: last.length ? '最新 ' + last[last.length - 1].v + ' ' + unit : '窗口内没有记录',
+      empty: '还没有' + kind + '记录，说一句「宝宝' + kind + ' ' + (kind === '体重' ? '3.3 公斤' : '62 厘米') + '」就能记'
     };
   };
   S.weight = growth('体重', 'kg', '#c98b5e');
@@ -988,7 +990,7 @@ function renderChart(box, s) {
   if (W < 60 || H < 46) return;
   const n = s.labels.length;
   if (!n || !s.series.some(se => se.values.some(v => v > 0))) {
-    box.innerHTML = '<div class="dempty">窗口内没有数据</div>';
+    box.innerHTML = '<div class="dempty">' + (s.empty || '窗口内没有数据') + '</div>';
     return;
   }
   const th = dashTheme();
