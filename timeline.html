@@ -244,8 +244,14 @@
     h1 { font-size: 15px; }
     .legend { margin-left: 0; width: 100%; }
   }
-  @media (max-width: 560px) {
+  @media (max-width: 699px) {
     .dgrid { --cols: 2; grid-auto-rows: 172px; }
+    .dgrid .grip, .dgrid .rsz, .dgrid .dhide, .dreset { display: none !important; }
+  }
+  @media (min-width: 700px) and (max-width: 999px) {
+    .dgrid { --cols: 4; }
+  }
+  @media (max-width: 560px) {
     .today { padding: 12px 13px 11px; }
     .today .v { font-size: 31px; }
     .today .stats { gap: 3px 13px; }
@@ -918,7 +924,7 @@ const DASH_META = {
 };
 const DASH_ORDER = Object.keys(DASH_META);
 const DASH_GAP = 8, DASH_ROW = 168, DASH_MAX_ROWS = 3;
-const dashCols = () => (window.innerWidth < 560 ? 2 : 6);
+const dashCols = () => (window.innerWidth < 700 ? 2 : window.innerWidth < 1000 ? 4 : 6);
 
 function getLayout() {
   let raw = null;
@@ -1239,16 +1245,21 @@ function renderDash() {
   const out = fillBuckets(bucketDays(days), payload.events);
   dashSpecCache = dashSpecs(out);
   const cols = dashCols();
+  const narrow = cols === 2;   // 手机：固定单列、按顺序排，不给编辑
   const shown = dashLayout.filter(it => dashHidden.indexOf(it.id) < 0);
   document.getElementById('dgrid').innerHTML = shown.length ? shown.map(it => {
     const meta = DASH_META[it.id];
     const spec = dashSpecCache[it.id] || {};
-    return '<div class="dcard" data-id="' + it.id + '" style="grid-column: span ' + Math.min(it.span, cols)
-      + ';grid-row: span ' + Math.min(it.rows, DASH_MAX_ROWS) + '">'
-      + '<div class="dtitle"><span class="grip" title="按住拖动排序">⠿</span><b>' + meta.title
-      + '</b><em>' + (spec.note || '') + '</em>'
-      + '<button class="dhide" data-hide="' + it.id + '" title="隐藏这张图">×</button></div>'
-      + '<div class="dchart"></div><span class="rsz" title="拖动改宽/高"></span></div>';
+    return '<div class="dcard" data-id="' + it.id + '" style="grid-column: span '
+      + (narrow ? cols : Math.min(it.span, cols))
+      + ';grid-row: span ' + (narrow ? 1 : Math.min(it.rows, DASH_MAX_ROWS)) + '">'
+      + '<div class="dtitle">'
+      + (narrow ? '' : '<span class="grip" title="按住拖动排序">⠿</span>')
+      + '<b>' + meta.title + '</b><em>' + (spec.note || '') + '</em>'
+      + (narrow ? '' : '<button class="dhide" data-hide="' + it.id + '" title="隐藏这张图">×</button>')
+      + '</div><div class="dchart"></div>'
+      + (narrow ? '' : '<span class="rsz" title="拖动改宽/高"></span>')
+      + '</div>';
   }).join('') : '<div class="dempty" style="grid-column:1/-1;padding:40px 0">图表全部隐藏了，在下面「图表展示」里勾回来</div>';
   document.getElementById('dsub').textContent = '近 ' + days + ' 天';
   document.getElementById('dreset').hidden = !layoutDirty();
@@ -1278,6 +1289,7 @@ function initDashGrid() {
   let dragId = null, rz = null;
 
   grid.addEventListener('pointerdown', e => {
+    if (dashCols() === 2) return;
     const grip = e.target.closest('.grip');
     const handle = e.target.closest('.rsz');
     if (grip) {
@@ -1307,6 +1319,7 @@ function initDashGrid() {
   });
 
   document.addEventListener('pointermove', e => {
+    if (dashCols() === 2) return;
     if (dragId) {
       const el = document.elementFromPoint(e.clientX, e.clientY);
       const card = el && el.closest ? el.closest('.dcard') : null;
@@ -1358,6 +1371,7 @@ function initDashGrid() {
   });
 
   document.getElementById('dreset').addEventListener('click', () => {
+    if (dashCols() === 2) return;
     dashLayout = DASH_ORDER.map(id => ({ id: id, span: DASH_META[id].span, rows: 1 }));
     saveLayout();
     renderDash();
