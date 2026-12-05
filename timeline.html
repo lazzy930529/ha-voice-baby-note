@@ -244,9 +244,6 @@
     .dgrid { --cols: 2; grid-auto-rows: 172px; }
     .dgrid .grip, .dgrid .rsz, .dgrid .dhide { display: none !important; }
   }
-  @media (min-width: 700px) and (max-width: 999px) {
-    .dgrid { --cols: 4; }
-  }
   @media (max-width: 560px) {
     .today { padding: 12px 13px 11px; }
     .today .v { font-size: 31px; }
@@ -921,7 +918,7 @@ const DASH_META = {
 };
 const DASH_ORDER = Object.keys(DASH_META);
 const DASH_GAP = 8, DASH_ROW = 168, DASH_MAX_ROWS = 3;
-const dashCols = () => (window.innerWidth < 700 ? 2 : window.innerWidth < 1000 ? 4 : 6);
+const dashCols = () => (window.innerWidth < 700 ? 2 : 6);
 
 function getLayout() {
   let raw = null;
