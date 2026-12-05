@@ -66,7 +66,7 @@
   }
   .btn:active { background: #f2f4f2; }
   .status { font-size: 12px; color: var(--muted); }
-  #cfg { margin-left: auto; }
+  #refresh { margin-left: auto; }
   .iconbtn {
     width: 32px; height: 32px; padding: 0;
     display: inline-flex; align-items: center; justify-content: center;
@@ -77,7 +77,7 @@
   .iconbtn:active svg { transform: rotate(90deg); transition: transform .25s; }
   .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eaf5ee; color: #2c6b47; }
   .pop {
-    position: absolute; right: 42px; top: 40px; z-index: 6; width: 224px;
+    position: absolute; right: 0; top: 40px; z-index: 6; width: 238px;
     background: #fff; border: 1px solid #e3e9e5; border-radius: 12px;
     box-shadow: 0 10px 26px rgba(20, 30, 25, .13); padding: 12px 13px;
     font-size: 12.5px; color: #3c4842;
@@ -90,6 +90,15 @@
   }
   .pop .samp { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
   .pop .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+  .pop h4.mt { margin-top: 14px; padding-top: 11px; border-top: 1px dashed rgba(60, 110, 85, .16); }
+  .pop .pophint { margin: 6px 0 0; font-size: 11px; color: #8b968f; }
+  .segmini { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmini button {
+    flex: 1; border: 0; border-radius: 0; padding: 5px 0; font-size: 11.5px;
+    background: #fff; color: #55625a; cursor: pointer; font-family: inherit;
+  }
+  .segmini button + button { border-left: 1px solid var(--line); }
+  .segmini button.on { background: #eef5f0; color: #2c6b47; font-weight: 600; }
   .pop button {
     font-size: 12px; padding: 5px 11px; border-radius: 8px; cursor: pointer;
     border: 1px solid var(--line); background: #fff; color: #3c4842; font-family: inherit;
@@ -137,9 +146,9 @@
   }
   .wbtn:hover { background: #e3f0e9; }
   .dgrid {
-    --cols: 4;
+    --cols: 6;
     display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-    grid-auto-rows: 178px; gap: 8px;
+    grid-auto-rows: 168px; gap: 8px;
   }
   .dgrid.editing {
     background-image: repeating-linear-gradient(to right,
@@ -192,6 +201,27 @@
     border-radius: 999px; padding: 3px 9px; cursor: pointer; font-family: inherit; white-space: nowrap;
   }
   .dreset:hover { background: #eef3f0; }
+  .dshow {
+    display: flex; align-items: flex-start; gap: 8px; margin-top: 10px;
+    padding-top: 10px; border-top: 1px dashed #eef1ef;
+  }
+  .dshow > span { flex: none; padding: 4px 0; font-size: 11px; color: #8b968f; }
+  .dchips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dchip {
+    appearance: none; font-family: inherit; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    border: 1px solid #eef1ef; background: #fbfcfb; color: #4d5a53;
+    font-size: 11px; padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+  }
+  .dchip i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+  .dchip.off { color: #b2bbb5; background: #f4f6f5; border-color: #f0f2f1; }
+  .dhide {
+    appearance: none; border: 0; background: transparent; color: #c6d0ca; font-size: 14px;
+    line-height: 1; padding: 0 2px; margin-left: 6px; cursor: pointer;
+    opacity: 0; transition: opacity .12s; font-family: inherit;
+  }
+  .dcard:hover .dhide { opacity: 1; }
+  .dhide:hover { color: #b4513f; }
   body.dashDrag, body.dashDrag * { user-select: none; -webkit-user-select: none; }
   canvas { display: block; width: 100%; border-radius: 10px; touch-action: none; }
   #tip {
@@ -266,6 +296,12 @@
   body.night .donut::after { background: #0d1210; }
   body.night .dlegend { color: #9aaba2; }
   body.night .dreset { background: #141a17; border-color: #232d28; color: #a8b8af; }
+  body.night .dshow { border-top-color: #1b221e; }
+  body.night .dshow > span { color: #74817a; }
+  body.night .dchip { background: #121815; border-color: #212a26; color: #b4c3ba; }
+  body.night .dchip.off { background: #0c110e; border-color: #19201c; color: #5d6963; }
+  body.night .dhide { color: #46524b; }
+  body.night .dhide:hover { color: #d98b79; }
   body.night .dgrid.editing {
     background-image: repeating-linear-gradient(to right,
       transparent 0, transparent calc(100% / var(--cols) - 2px),
@@ -277,6 +313,12 @@
   body.night .pop input { background: #0c110e; border-color: #232d28; color: #e2ece6; }
   body.night .pop button { background: #141a17; border-color: #232d28; color: #c8d5cd; }
   body.night .pop button.primary { background: #2f6f4b; border-color: #2f6f4b; }
+  body.night .segmini { border-color: #232d28; }
+  body.night .segmini button { background: #141a17; color: #a6b6ad; }
+  body.night .segmini button + button { border-left-color: #232d28; }
+  body.night .segmini button.on { background: #1b2a22; color: #9fd8b6; }
+  body.night .pop .pophint { color: #74817a; }
+  body.night .pop h4.mt { border-top-color: rgba(150, 200, 172, .16); }
   body.night .err { color: #d98b79; }
   body.night #tip { background: rgba(240, 246, 242, .93); color: #16211c; }
   body.night #tip .t2 { color: rgba(22, 33, 28, .72); }
@@ -323,13 +365,6 @@
     <span class="status" id="status">加载中…</span>
     <span class="pill" id="zoompill" hidden></span>
     <span class="pill" id="openpill" hidden></span>
-    <button class="btn iconbtn" id="cfg" title="预警设置" aria-label="预警设置">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
-           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="3"/>
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-      </svg>
-    </button>
     <button class="btn iconbtn" id="refresh" title="刷新" aria-label="刷新">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -337,6 +372,13 @@
         <polyline points="1 20 1 14 7 14"/>
         <path d="M3.11 9a10 10 0 0 1 14.5-5.2L23 10"/>
         <path d="M20.89 15a10 10 0 0 1-14.5 5.2L1 14"/>
+      </svg>
+    </button>
+    <button class="btn iconbtn" id="cfg" title="预警设置" aria-label="预警设置">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
       </svg>
     </button>
     <div class="pop" id="pop" hidden>
@@ -349,6 +391,13 @@
         <span class="samp" style="background:#c0392b"></span>
         超过 <input id="alerth" type="number" min="1" max="36" step="0.5"> 小时变红
       </label>
+      <h4 class="mt">夜间模式</h4>
+      <div class="segmini" id="nightseg">
+        <button type="button" data-night="auto">自动</button>
+        <button type="button" data-night="on">夜间</button>
+        <button type="button" data-night="off">白天</button>
+      </div>
+      <p class="pophint">自动：21:00–08:00 转深色</p>
       <div class="row">
         <button id="cfgreset">默认</button>
         <button id="cfgsave" class="primary">保存</button>
@@ -372,6 +421,10 @@
       <a class="wbtn" href="https://feishu.doubao.com/base/OeACbDTlfaidDlsgV6Ncwxw4n1g" target="_blank" rel="noopener">飞书看板 ↗</a>
     </div>
     <div class="dgrid" id="dgrid"></div>
+    <div class="dshow">
+      <span>图表展示</span>
+      <div class="dchips" id="dchips"></div>
+    </div>
   </section>
   <p class="err" id="err" hidden></p>
 </div>
@@ -851,38 +904,56 @@ function fillBuckets(out, evs) {
   return out;
 }
 
-/* ---------- 数据看板：4 格网格，可拖拽排序 / 拖角改宽 ---------- */
+/* ---------- 数据看板：6 格网格，可拖拽排序 / 拖角改宽高 / 可隐藏 ---------- */
 const DASH_META = {
-  ml:     { title: '每日奶量', span: 2 },
-  feeds:  { title: '每日喂奶次数', span: 2 },
-  sleep:  { title: '每日睡眠', span: 2 },
-  pump:   { title: '每日泵奶', span: 2 },
-  poop:   { title: '每日排泄', span: 2 },
-  side:   { title: '喂奶侧别占比', span: 2 },
-  gap:    { title: '每日平均喂奶间隔', span: 2 },
-  weight: { title: '体重', span: 2 },
-  height: { title: '身高', span: 2 }
+  ml:     { title: '每日奶量', span: 2, rows: 1 },
+  feeds:  { title: '每日喂奶次数', span: 2, rows: 1 },
+  sleep:  { title: '每日睡眠', span: 2, rows: 1 },
+  pump:   { title: '每日泵奶', span: 2, rows: 1 },
+  poop:   { title: '每日排泄', span: 2, rows: 1 },
+  side:   { title: '喂奶侧别占比', span: 2, rows: 1 },
+  gap:    { title: '每日平均喂奶间隔', span: 2, rows: 1 },
+  weight: { title: '体重', span: 2, rows: 1 },
+  height: { title: '身高', span: 2, rows: 1 }
 };
 const DASH_ORDER = Object.keys(DASH_META);
-const dashCols = () => (window.innerWidth < 560 ? 2 : 4);
+const DASH_GAP = 8, DASH_ROW = 168, DASH_MAX_ROWS = 3;
+const dashCols = () => (window.innerWidth < 560 ? 2 : 6);
 
 function getLayout() {
   let raw = null;
-  try { raw = JSON.parse(localStorage.getItem('dashLayout') || 'null'); } catch (e) {}
+  try { raw = JSON.parse(localStorage.getItem('dashLayout6') || 'null'); } catch (e) {}
   const seen = {}, out = [];
   (Array.isArray(raw) ? raw : []).forEach(it => {
     if (!it || !DASH_META[it.id] || seen[it.id]) return;
     seen[it.id] = 1;
-    out.push({ id: it.id, span: Math.min(4, Math.max(1, +it.span || DASH_META[it.id].span)) });
+    out.push({
+      id: it.id,
+      span: Math.min(6, Math.max(1, +it.span || DASH_META[it.id].span)),
+      rows: Math.min(DASH_MAX_ROWS, Math.max(1, +it.rows || 1))
+    });
   });
-  DASH_ORDER.forEach(id => { if (!seen[id]) out.push({ id: id, span: DASH_META[id].span }); });
+  DASH_ORDER.forEach(id => { if (!seen[id]) out.push({ id: id, span: DASH_META[id].span, rows: 1 }); });
   return out;
 }
+function getHidden() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem('dashHidden') || '[]'); } catch (e) {}
+  return (Array.isArray(raw) ? raw : []).filter(id => DASH_META[id]);
+}
 let dashLayout = getLayout();
-function saveLayout() { try { localStorage.setItem('dashLayout', JSON.stringify(dashLayout)); } catch (e) {} }
+let dashHidden = getHidden();
+function saveLayout() { try { localStorage.setItem('dashLayout6', JSON.stringify(dashLayout)); } catch (e) {} }
+function saveHidden() { try { localStorage.setItem('dashHidden', JSON.stringify(dashHidden)); } catch (e) {} }
 function layoutDirty() {
-  return dashLayout.map(x => x.id + ':' + x.span).join(',')
-    !== DASH_ORDER.map(id => id + ':' + DASH_META[id].span).join(',');
+  return dashLayout.map(x => x.id + ':' + x.span + 'x' + x.rows).join(',')
+    !== DASH_ORDER.map(id => id + ':' + DASH_META[id].span + 'x1').join(',');
+}
+function toggleHidden(id) {
+  const k = dashHidden.indexOf(id);
+  if (k > -1) dashHidden.splice(k, 1); else dashHidden.push(id);
+  saveHidden();
+  renderDash();
 }
 
 function dashTheme() {
@@ -905,7 +976,7 @@ function fmtTick(v, step) {
   if (step >= 1) return String(Math.round(v));
   return v.toFixed(step >= 0.1 ? 1 : 2).replace(/\.?0+$/, '');
 }
-function fmtVal(v, step) {
+function fmtVal(v) {
   if (Math.abs(v - Math.round(v)) < 1e-6) return String(Math.round(v));
   return v.toFixed(1);
 }
@@ -953,7 +1024,7 @@ function dashSpecs(out) {
   const cfg = getCfg();
   const gaps = out.map(x => (x.gapCnt ? x.gapSum / x.gapCnt : 0));
   const gCnt = sum(out.map(x => x.gapCnt));
-  S.gap = { labels: L, kind: 'bar', unit: 'h',
+  S.gap = { labels: L, kind: 'line', unit: 'h',
     color: v => (v >= cfg.alert ? '#c0392b' : v >= cfg.warn ? '#c9721c' : '#7fb194'),
     series: [{ name: '平均间隔', color: '#7fb194', values: gaps }],
     note: gCnt ? '均值 ' + (sum(out.map(x => x.gapSum)) / gCnt).toFixed(1) + ' h' : '' };
@@ -1077,13 +1148,14 @@ function renderChart(box, s) {
       const d = 'M' + pts[0][0].toFixed(1) + ',' + bottom.toFixed(1)
         + 'L' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('L')
         + 'L' + pts[pts.length - 1][0].toFixed(1) + ',' + bottom.toFixed(1) + 'Z';
-      parts.push('<path d="' + d + '" fill="' + se.color + '" opacity=".13"/>');
+      parts.push('<path d="' + d + '" fill="' + se.color + '" opacity=".12"/>');
       parts.push('<polyline points="' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')
         + '" fill="none" stroke="' + se.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>');
     }
-    pts.forEach(p => {
-      parts.push('<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="2.9" fill="'
-        + se.color + '" stroke="' + th.dot + '" stroke-width="1.4"/>');
+    pts.forEach((p, i) => {
+      const c = s.color ? s.color(se.values[i], i) : se.color;
+      parts.push('<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3" fill="'
+        + c + '" stroke="' + th.dot + '" stroke-width="1.4"/>');
     });
   }
 
@@ -1167,19 +1239,30 @@ function renderDash() {
   const out = fillBuckets(bucketDays(days), payload.events);
   dashSpecCache = dashSpecs(out);
   const cols = dashCols();
-  document.getElementById('dgrid').innerHTML = dashLayout.map(it => {
+  const shown = dashLayout.filter(it => dashHidden.indexOf(it.id) < 0);
+  document.getElementById('dgrid').innerHTML = shown.length ? shown.map(it => {
     const meta = DASH_META[it.id];
     const spec = dashSpecCache[it.id] || {};
-    const span = Math.min(it.span, cols);
-    return '<div class="dcard" data-id="' + it.id + '" style="grid-column: span ' + span + '">'
+    return '<div class="dcard" data-id="' + it.id + '" style="grid-column: span ' + Math.min(it.span, cols)
+      + ';grid-row: span ' + Math.min(it.rows, DASH_MAX_ROWS) + '">'
       + '<div class="dtitle"><span class="grip" title="按住拖动排序">⠿</span><b>' + meta.title
-      + '</b><em>' + (spec.note || '') + '</em></div>'
-      + '<div class="dchart"></div><span class="rsz" title="拖动改宽度"></span></div>';
-  }).join('');
+      + '</b><em>' + (spec.note || '') + '</em>'
+      + '<button class="dhide" data-hide="' + it.id + '" title="隐藏这张图">×</button></div>'
+      + '<div class="dchart"></div><span class="rsz" title="拖动改宽/高"></span></div>';
+  }).join('') : '<div class="dempty" style="grid-column:1/-1;padding:40px 0">图表全部隐藏了，在下面「图表展示」里勾回来</div>';
   document.getElementById('dsub').textContent = '近 ' + days + ' 天';
   document.getElementById('dreset').hidden = !layoutDirty();
   sec.hidden = false;
   paintDash();
+  drawChips();
+}
+
+function drawChips() {
+  document.getElementById('dchips').innerHTML = DASH_ORDER.map(id => {
+    const on = dashHidden.indexOf(id) < 0;
+    return '<button class="dchip' + (on ? '' : ' off') + '" data-chip="' + id + '">'
+      + '<i style="background:' + (on ? '#7fb194' : '#ccd3ce') + '"></i>' + DASH_META[id].title + '</button>';
+  }).join('');
 }
 
 function paintDash() {
@@ -1210,9 +1293,14 @@ function initDashGrid() {
       const card = handle.closest('.dcard');
       const gr = grid.getBoundingClientRect();
       const cols = dashCols();
-      const colW = (gr.width - 8 * (cols - 1)) / cols;
+      const colW = (gr.width - DASH_GAP * (cols - 1)) / cols;
       const it = dashLayout.find(x => x.id === card.dataset.id);
-      rz = { id: card.dataset.id, left: card.getBoundingClientRect().left, colW: colW, span: it ? it.span : 2 };
+      const r0 = card.getBoundingClientRect();
+      rz = {
+        id: card.dataset.id, left: r0.left, top: r0.top,
+        stepX: colW + DASH_GAP, stepY: DASH_ROW + DASH_GAP,
+        span: it ? it.span : 2, rows: it ? it.rows : 1
+      };
       grid.classList.add('editing');
       e.preventDefault();
     }
@@ -1238,10 +1326,11 @@ function initDashGrid() {
     }
     if (rz) {
       const cols = dashCols();
-      const span = Math.max(1, Math.min(cols, Math.round((e.clientX - rz.left + 8) / (rz.colW + 8))));
+      const span = Math.max(1, Math.min(cols, Math.round((e.clientX - rz.left + DASH_GAP) / rz.stepX)));
+      const rows = Math.max(1, Math.min(DASH_MAX_ROWS, Math.round((e.clientY - rz.top + DASH_GAP) / rz.stepY)));
       const it = dashLayout.find(x => x.id === rz.id);
-      if (it && it.span !== span) {
-        it.span = span;
+      if (it && (it.span !== span || it.rows !== rows)) {
+        it.span = span; it.rows = rows;
         saveLayout();
         renderDash();
       }
@@ -1258,8 +1347,18 @@ function initDashGrid() {
     if (rz) { rz = null; grid.classList.remove('editing'); }
   });
 
+  grid.addEventListener('click', e => {
+    const b = e.target.closest('[data-hide]');
+    if (b) toggleHidden(b.getAttribute('data-hide'));
+  });
+
+  document.getElementById('dchips').addEventListener('click', e => {
+    const b = e.target.closest('[data-chip]');
+    if (b) toggleHidden(b.getAttribute('data-chip'));
+  });
+
   document.getElementById('dreset').addEventListener('click', () => {
-    dashLayout = DASH_ORDER.map(id => ({ id: id, span: DASH_META[id].span }));
+    dashLayout = DASH_ORDER.map(id => ({ id: id, span: DASH_META[id].span, rows: 1 }));
     saveLayout();
     renderDash();
   });
@@ -1498,15 +1597,35 @@ document.getElementById('cfgreset').addEventListener('click', () => {
   setCfg(DEF_WARN, DEF_ALERT); showPop(false); paintAgo();
 });
 
-// ---------- 夜间模式（21:00–08:00） ----------
-function nightCheck() {
-  const h = new Date().getHours();
-  const on = h >= 21 || h < 8;
-  if (on !== document.body.classList.contains('night')) {
-    document.body.classList.toggle('night', on);
-    if (payload) draw();
-  }
+// ---------- 夜间模式（自动 21:00–08:00 / 手动） ----------
+const NIGHT_KEY = 'nightPref';
+function getNightPref() {
+  let v = 'auto';
+  try { v = localStorage.getItem(NIGHT_KEY) || 'auto'; } catch (e) {}
+  return v === 'on' || v === 'off' ? v : 'auto';
 }
+function applyNight(silent) {
+  const h = new Date().getHours();
+  const pref = getNightPref();
+  const on = pref === 'on' ? true : pref === 'off' ? false : (h >= 21 || h < 8);
+  const changed = on !== document.body.classList.contains('night');
+  document.body.classList.toggle('night', on);
+  if (changed && !silent && payload) { draw(); renderDash(); }
+  return on;
+}
+function nightCheck() { applyNight(false); }
+const nightSeg = document.getElementById('nightseg');
+function paintNightSeg() {
+  [...nightSeg.children].forEach(b => b.classList.toggle('on', b.dataset.night === getNightPref()));
+}
+nightSeg.addEventListener('click', e => {
+  const b = e.target.closest('button[data-night]');
+  if (!b) return;
+  try { localStorage.setItem(NIGHT_KEY, b.dataset.night); } catch (err) {}
+  paintNightSeg();
+  applyNight(false);
+});
+paintNightSeg();
 nightCheck();
 
 // ---------- 睡眠屏保 ----------
