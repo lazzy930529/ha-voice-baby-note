@@ -119,6 +119,15 @@
   }
   .today .v i { font-style: normal; font-size: .4em; font-weight: 600; margin-left: 2px; }
   .today .s { font-size: 11.5px; color: #6f8f7c; margin-top: 9px; }
+  .today .main { display: flex; align-items: flex-start; gap: 30px; }
+  .today .metric { min-width: 0; }
+  .today .metric + .metric {
+    padding-left: 30px; border-left: 1px dashed rgba(60, 110, 85, .2);
+  }
+  .today .pump .k { color: #7a63a8; }
+  .today .pump .v { font-size: 25px; color: #5a4699; margin-top: 6px; }
+  .today .pump .v i { font-size: .46em; }
+  .today .pump .s { margin-top: 8px; color: #8578a8; }
   .today .stats {
     display: flex; flex-wrap: wrap; gap: 4px 16px;
     margin-top: 13px; padding-top: 11px; border-top: 1px dashed rgba(60, 110, 85, .16);
@@ -136,6 +145,10 @@
   .today.alert .v, .today.alert .v i { color: #c0392b; }
   .today.alert .s { color: #ac8177; }
   .today.alert .stats { border-top-color: rgba(168, 74, 61, .18); }
+  .today.warn .pump .k, .today.alert .pump .k { color: #7a63a8; }
+  .today.warn .pump .v, .today.warn .pump .v i,
+  .today.alert .pump .v, .today.alert .pump .v i { color: #5a4699; }
+  .today.warn .pump .s, .today.alert .pump .s { color: #8578a8; }
 
   .wrap { position: relative; width: 100%; overflow: hidden; touch-action: none; }
   .dash { margin: 14px 0 2px; padding-top: 12px; border-top: 1px solid #eef1ef; }
@@ -249,6 +262,9 @@
     .today { padding: 12px 13px 11px; }
     .today .v { font-size: 31px; }
     .today .stats { gap: 3px 13px; }
+    .today .main { gap: 14px 22px; flex-wrap: wrap; }
+    .today .metric + .metric { padding-left: 22px; }
+    .today .pump .v { font-size: 22px; }
   }
 
   /* ---------- 夜间模式 ---------- */
@@ -269,6 +285,7 @@
   body.night .today .k { color: #8fc0a4; }
   body.night .today .v, body.night .today .v i { color: #dcefe3; }
   body.night .today .s { color: #90a79a; }
+  body.night .today .metric + .metric { border-left-color: rgba(150, 200, 172, .16); }
   body.night .today .stats { color: #93a89c; border-top-color: rgba(150, 200, 172, .16); }
   body.night .today .stats b { color: #e2ece6; }
   body.night .today .stats i { color: #7d8c84; }
@@ -282,6 +299,11 @@
   body.night .today.alert .v, body.night .today.alert .v i { color: #e07a6c; }
   body.night .today.alert .s { color: #a98a82; }
   body.night .today.alert .stats { border-top-color: rgba(200, 90, 75, .2); }
+  body.night .today .pump .k, body.night .today.warn .pump .k, body.night .today.alert .pump .k { color: #a99ad2; }
+  body.night .today .pump .v, body.night .today .pump .v i,
+  body.night .today.warn .pump .v, body.night .today.warn .pump .v i,
+  body.night .today.alert .pump .v, body.night .today.alert .pump .v i { color: #cdc0f5; }
+  body.night .today .pump .s, body.night .today.warn .pump .s, body.night .today.alert .pump .s { color: #928aa8; }
   body.night .dash { border-top-color: #1b221e; }
   body.night .dt { color: #dbe6e0; }
   body.night .dsub { color: #74817a; }
@@ -542,6 +564,7 @@ function layout() {
 }
 
 let lastFeedAt = null;      // 最近一次喂奶时刻，供倒计时刷新用
+let lastPumpAt = null;      // 最近一次泵奶时刻
 const DEF_WARN = 2, DEF_ALERT = 3;   // 预警默认：2 小时变橙、3 小时变红
 
 function getCfg() {
@@ -576,10 +599,13 @@ function agoCell(ms) {
 
 function paintAgo() {         // 只改数字和颜色，不重建整个面板
   const el = document.getElementById('ago');
-  if (!el || !lastFeedAt) return;
-  const ms = Date.now() - lastFeedAt;
-  el.innerHTML = agoCell(ms);
-  todayEl.className = 'today ' + stateOf(ms / 3600000);
+  if (el && lastFeedAt) {
+    const ms = Date.now() - lastFeedAt;
+    el.innerHTML = agoCell(ms);
+    todayEl.className = 'today ' + stateOf(ms / 3600000);
+  }
+  const ep = document.getElementById('agoPump');
+  if (ep && lastPumpAt) ep.innerHTML = agoCell(Date.now() - lastPumpAt);
 }
 
 function tickAgo() { paintAgo(); }
@@ -617,13 +643,32 @@ function renderToday() {
       + (lf.amt ? ' · ' + Math.round(lf.amt) + 'ml' : '')
     : '还没有喂奶记录';
 
+  // 最近一次泵奶
+  const pumps = evs
+    .filter(e => e.kind === '泵奶' && parse(e.start) && parse(e.start) <= now)
+    .sort((a, b) => parse(a.start) - parse(b.start));
+  const lp = pumps.length ? pumps[pumps.length - 1] : null;
+  lastPumpAt = lp ? parse(lp.start) : null;
+  const lpSub = lp
+    ? hhmm(parse(lp.start))
+      + (lp.side ? ' · ' + lp.side : '')
+      + (lp.amt ? ' · ' + Math.round(lp.amt) + 'ml' : '')
+    : '还没有泵奶记录';
+
   const hrs = lastFeedAt ? (now - lastFeedAt) / 3600000 : 0;
   todayEl.className = 'today ' + (lastFeedAt ? stateOf(hrs) : '');
   todayEl.innerHTML = `
     <div class="main">
-      <div class="k">距上次喂奶</div>
-      <div class="v" id="ago">${lastFeedAt ? agoCell(now - lastFeedAt) : '—'}</div>
-      <div class="s">${lfSub}</div>
+      <div class="metric feed">
+        <div class="k">距上次喂奶</div>
+        <div class="v" id="ago">${lastFeedAt ? agoCell(now - lastFeedAt) : '—'}</div>
+        <div class="s">${lfSub}</div>
+      </div>
+      <div class="metric pump">
+        <div class="k">距上次泵奶</div>
+        <div class="v" id="agoPump">${lastPumpAt ? agoCell(now - lastPumpAt) : '—'}</div>
+        <div class="s">${lpSub}</div>
+      </div>
     </div>
     <div class="stats">
       <span><i>喂奶</i><b>${cnt('喂奶')}</b>次 · <b>${amt('喂奶')}</b>ml</span>
