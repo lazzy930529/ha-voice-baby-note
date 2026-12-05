@@ -46,6 +46,7 @@
     display: inline-flex; align-items: center; gap: 6px;
     border: 1px solid #eef1ef; background: #fbfcfb; color: #4d5a53;
     font-size: 12px; padding: 4px 10px; border-radius: 999px;
+    white-space: nowrap; flex: 0 0 auto;
   }
   .chip .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
   .chip.off { color: #b2bbb5; background: #f4f6f5; border-color: #f0f2f1; text-decoration: line-through; }
@@ -189,6 +190,86 @@
     .today .v { font-size: 31px; }
     .today .stats { gap: 3px 13px; }
   }
+
+  /* ---------- 夜间模式 ---------- */
+  body.night { background: #080b09; color: #dfe9e3; }
+  body.night .card { background: #0f1411; border-color: #1c2521; filter: brightness(.86); }
+  body.night h1 { color: #e6efe9; }
+  body.night .sub, body.night .status, body.night footer { color: #74817a; }
+  body.night .seg { border-color: #232d28; }
+  body.night .seg button { background: #141a17; color: #a6b6ad; }
+  body.night .seg button + button { border-left-color: #232d28; }
+  body.night .seg button.on { background: #1b2a22; color: #9fd8b6; }
+  body.night .btn { background: #141a17; border-color: #232d28; color: #c8d5cd; }
+  body.night .btn:active { background: #1a221e; }
+  body.night .pill { background: #15241d; color: #9fd8b6; }
+  body.night .chip { background: #121815; border-color: #212a26; color: #b4c3ba; }
+  body.night .chip.off { background: #0c110e; border-color: #19201c; color: #5d6963; }
+  body.night .today { background: #15241c; border-color: #22332a; }
+  body.night .today .k { color: #8fc0a4; }
+  body.night .today .v, body.night .today .v i { color: #dcefe3; }
+  body.night .today .s { color: #90a79a; }
+  body.night .today .stats { color: #93a89c; border-top-color: rgba(150, 200, 172, .16); }
+  body.night .today .stats b { color: #e2ece6; }
+  body.night .today .stats i { color: #7d8c84; }
+  body.night .today.warn { background: #241c12; border-color: #45351f; }
+  body.night .today.warn .k { color: #c58f45; }
+  body.night .today.warn .v, body.night .today.warn .v i { color: #e0a45a; }
+  body.night .today.warn .s { color: #a78d68; }
+  body.night .today.warn .stats { border-top-color: rgba(200, 150, 70, .2); }
+  body.night .today.alert { background: #251715; border-color: #472622; }
+  body.night .today.alert .k { color: #c07a6c; }
+  body.night .today.alert .v, body.night .today.alert .v i { color: #e07a6c; }
+  body.night .today.alert .s { color: #a98a82; }
+  body.night .today.alert .stats { border-top-color: rgba(200, 90, 75, .2); }
+  body.night .dash { border-top-color: #1b221e; }
+  body.night .dt { color: #dbe6e0; }
+  body.night .dsub { color: #74817a; }
+  body.night .wbtn { background: #15241d; border-color: #22332a; color: #9fd8b6; }
+  body.night .dcard { background: #0d1210; border-color: #1b221e; }
+  body.night .dtitle { color: #a8b8af; }
+  body.night .dtitle em { color: #74817a; }
+  body.night .dxaxis span { color: #6b7871; }
+  body.night .dempty { color: #5f6c65; }
+  body.night .donut::after { background: #0d1210; }
+  body.night .dlegend { color: #9aaba2; }
+  body.night .grow { color: #7d8c84; }
+  body.night .grow b { color: #e2ece6; }
+  body.night .grow em { color: #6b7871; }
+  body.night .pop { background: #141a17; border-color: #232d28; }
+  body.night .pop h4 { color: #dbe6e0; }
+  body.night .pop label { color: #a8b8af; }
+  body.night .pop input { background: #0c110e; border-color: #232d28; color: #e2ece6; }
+  body.night .pop button { background: #141a17; border-color: #232d28; color: #c8d5cd; }
+  body.night .pop button.primary { background: #2f6f4b; border-color: #2f6f4b; }
+  body.night .err { color: #d98b79; }
+  body.night #tip { background: rgba(240, 246, 242, .93); color: #16211c; }
+  body.night #tip .t2 { color: rgba(22, 33, 28, .72); }
+
+  /* ---------- 睡眠屏保 ---------- */
+  #screensaver {
+    position: fixed; inset: 0; z-index: 60; background: #000; color: #fff;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; user-select: none; -webkit-user-select: none;
+  }
+  #screensaver[hidden] { display: none; }
+  .sv-label {
+    font-size: clamp(12px, 1.15vw, 19px); letter-spacing: .3em; text-indent: .3em;
+    color: rgba(255, 255, 255, .4); margin-bottom: 2.4vh;
+  }
+  .sv-time {
+    font-size: clamp(72px, 14vw, 240px); font-weight: 300; line-height: .96;
+    letter-spacing: -.02em; font-variant-numeric: tabular-nums;
+  }
+  .sv-feed {
+    margin-top: 5vh; font-size: clamp(15px, 1.7vw, 30px);
+    color: rgba(255, 255, 255, .8); font-variant-numeric: tabular-nums;
+  }
+  .sv-hint {
+    position: absolute; bottom: 4.5vh; font-size: 12px; letter-spacing: .12em;
+    color: rgba(255, 255, 255, .2); transition: opacity 1s;
+  }
+  .sv-hint.gone { opacity: 0; }
 </style>
 </head>
 <body>
@@ -260,6 +341,13 @@
 </div>
 <footer>数据来自飞书 Base · 每 2 分钟自动刷新 · 双指缩放 / 拖动平移 / 双击复位</footer>
 
+<div id="screensaver" hidden>
+  <div class="sv-label">宝宝已睡</div>
+  <div class="sv-time" id="svTime">0:00:00</div>
+  <div class="sv-feed" id="svFeed">距上次喂奶 —</div>
+  <div class="sv-hint" id="svHint">轻触任意处返回</div>
+</div>
+
 <script>
 const DAY_MS = 86400000;
 const COLORS = {
@@ -325,6 +413,7 @@ async function load(manual) {
     errEl.hidden = true;
     renderToday();      // 看板只在拿到新数据时重建，拖动缩放时不重排
     renderDash();
+    tickSV();
     draw();
     statusEl.textContent = '上次更新 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
   } catch (e) {
@@ -463,8 +552,9 @@ function draw() {
   const d0 = new Date(payload.from + 'T00:00:00');
   const dayLabel = i => { const d = new Date(d0.getTime() + i * DAY_MS); return md(d); };
 
+  const night = document.body.classList.contains('night');
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = night ? '#0b100d' : '#fff';
   ctx.fillRect(0, 0, W, H);
 
   ctx.save();
@@ -475,11 +565,11 @@ function draw() {
   // 夜间 22:00–07:00：几乎看不见的灰，边缘渐隐
   const nightTint = (yTop, yBot, fadeTop, fadeBot) => {
     const g = ctx.createLinearGradient(0, yTop, 0, yBot);
-    const a = 0.028, k = 0.16;
-    g.addColorStop(0, 'rgba(38, 48, 43, ' + (fadeTop ? 0 : a) + ')');
-    if (fadeTop) g.addColorStop(k, 'rgba(38, 48, 43, ' + a + ')');
-    if (fadeBot) g.addColorStop(1 - k, 'rgba(38, 48, 43, ' + a + ')');
-    g.addColorStop(1, 'rgba(38, 48, 43, ' + (fadeBot ? 0 : a) + ')');
+    const a = night ? 0.34 : 0.028, k = 0.16, rgb = night ? '0, 0, 0' : '38, 48, 43';
+    g.addColorStop(0, 'rgba(' + rgb + ', ' + (fadeTop ? 0 : a) + ')');
+    if (fadeTop) g.addColorStop(k, 'rgba(' + rgb + ', ' + a + ')');
+    if (fadeBot) g.addColorStop(1 - k, 'rgba(' + rgb + ', ' + a + ')');
+    g.addColorStop(1, 'rgba(' + rgb + ', ' + (fadeBot ? 0 : a) + ')');
     ctx.fillStyle = g;
     ctx.fillRect(L, yTop, pw, yBot - yTop);
   };
@@ -488,7 +578,7 @@ function draw() {
 
   // 半小时细格（放大了才画）
   if (pxh >= 14) {
-    ctx.strokeStyle = '#f6f8f7';
+    ctx.strokeStyle = night ? '#151c18' : '#f6f8f7';
     ctx.lineWidth = 1;
     const k0 = Math.floor(h0 * 2), k1 = Math.ceil((h0 + hSpan) * 2);
     for (let k = k0; k <= k1; k++) {
@@ -498,7 +588,7 @@ function draw() {
   }
 
   // 整点网格
-  ctx.strokeStyle = '#edf0ef';
+  ctx.strokeStyle = night ? '#1b221e' : '#edf0ef';
   const hStep = (() => {
     for (const s of [1, 2, 3, 4, 6]) if (pxh * s >= 26) return s;
     return 8;
@@ -509,7 +599,7 @@ function draw() {
   }
 
   // 每天的分列线
-  ctx.strokeStyle = '#f1f4f2';
+  ctx.strokeStyle = night ? '#171e1a' : '#f1f4f2';
   const i0 = Math.max(0, Math.floor(d0i)), i1 = Math.min(n, Math.ceil(d0i + dSpan));
   for (let i = i0; i <= i1; i++) {
     const x = Math.round(xOf(i)) + .5;
@@ -530,7 +620,7 @@ function draw() {
     roundRect(x, y1, w, hh, Math.min(4, w / 2));
     ctx.fillStyle = color;
     ctx.fill();
-    ctx.strokeStyle = borderColor || 'rgba(255, 255, 255, .9)';
+    ctx.strokeStyle = borderColor || (night ? 'rgba(8, 12, 10, .78)' : 'rgba(255, 255, 255, .9)');
     ctx.lineWidth = border || .8;
     ctx.stroke();
     rects.push({ x, y: y1, w, h: hh, e });
@@ -590,7 +680,7 @@ function draw() {
     ctx.fillStyle = COLORS[d.e.kind] || '#b9c4bd';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = 'rgba(255, 255, 255, .9)';
+    ctx.strokeStyle = night ? 'rgba(8, 12, 10, .7)' : 'rgba(255, 255, 255, .9)';
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
     hits.push({ x: cx, y: cy, r: Math.max(6, r + 4), e: d.e });
@@ -599,7 +689,7 @@ function draw() {
   ctx.restore();
 
   // 左侧时刻刻度
-  ctx.fillStyle = '#8b968f';
+  ctx.fillStyle = night ? '#75837c' : '#8b968f';
   ctx.font = '10px -apple-system, "PingFang SC", sans-serif';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
@@ -611,7 +701,7 @@ function draw() {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.font = '9.5px -apple-system, "PingFang SC", sans-serif';
-  ctx.fillStyle = '#7d8a83';
+  ctx.fillStyle = night ? '#6d7a73' : '#7d8a83';
   const dStep = Math.max(1, Math.ceil(34 / pxd));
   let lastLab = -99;
   for (let i = i0; i < i1; i++) {
@@ -1080,7 +1170,67 @@ document.getElementById('cfgreset').addEventListener('click', () => {
   setCfg(DEF_WARN, DEF_ALERT); showPop(false); paintAgo();
 });
 
+// ---------- 夜间模式（21:00–08:00） ----------
+function nightCheck() {
+  const h = new Date().getHours();
+  const on = h >= 21 || h < 8;
+  if (on !== document.body.classList.contains('night')) {
+    document.body.classList.toggle('night', on);
+    if (payload) draw();
+  }
+}
+nightCheck();
+
+// ---------- 睡眠屏保 ----------
+const sv = document.getElementById('screensaver');
+const svTime = document.getElementById('svTime');
+const svFeed = document.getElementById('svFeed');
+const svHint = document.getElementById('svHint');
+let svMuteFor = 0;          // 手动关掉屏保的那一觉（存 start 时间戳），这一觉不再自动弹
+let svHintTimer = 0;
+
+function fmtClock(ms) {
+  const t = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60;
+  return h + ':' + pad(m) + ':' + pad(sec);
+}
+function fmtSpan(ms) {
+  const m = Math.max(0, Math.floor(ms / 60000));
+  if (m < 1) return '刚刚';
+  const h = Math.floor(m / 60), r = m % 60;
+  return (h ? h + ' 小时 ' : '') + (r || !h ? r + ' 分' : '');
+}
+function openSleepStart() {
+  const evs = (payload && payload.events) || [];
+  const op = evs.find(e => e.kind === '睡眠' && e.open);
+  return op ? parse(op.start) : null;
+}
+function closeSV() {
+  const st = openSleepStart();
+  svMuteFor = st ? st.getTime() : 0;
+  sv.hidden = true;
+}
+function tickSV() {
+  const st = openSleepStart();
+  if (!st) { sv.hidden = true; return; }
+  if (sv.hidden) {
+    if (svMuteFor === st.getTime()) return;      // 这一觉手动关过了
+    sv.hidden = false;
+    svHint.classList.remove('gone');
+    clearTimeout(svHintTimer);
+    svHintTimer = setTimeout(() => svHint.classList.add('gone'), 9000);
+  }
+  const now = Date.now();
+  svTime.textContent = fmtClock(now - st);
+  svFeed.textContent = lastFeedAt ? '距上次喂奶 ' + fmtSpan(now - lastFeedAt) : '还没有喂奶记录';
+}
+sv.addEventListener('click', closeSV);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sv.hidden) closeSV(); });
+setInterval(tickSV, 1000);
+setInterval(nightCheck, 30000);
+
 load(false);
 </script>
+
 </body>
 </html>
