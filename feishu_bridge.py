@@ -11,6 +11,7 @@
 日志：写 stdout，交给 launchd / systemd / docker 收集
 """
 import datetime as dt
+import hmac
 import json
 import threading
 import time
@@ -52,6 +53,10 @@ APP_ID, APP_SECRET = CFG['app_id'], CFG['app_secret']
 BASE_TOKEN, TABLE_ID = CFG['base_token'], CFG['table_id']
 HA = CFG['ha_base']            # http://localhost:8123
 PORT = int(CFG.get('port', 8735))
+# 写接口密钥：配置了以后，非本机来源调 /record、/ask 必须带 X-Bridge-Key 头。
+# 只读的 timeline 页面不受影响，转发出去的链接也写不进数据。
+WRITE_KEY = (CFG.get('write_key') or '').strip()
+LOCAL_HOSTS = {'127.0.0.1', '::1', 'localhost'}
 
 # 分表：类型 → 表名；表名 → table_id
 TABLE_IDS = CFG.get('tables') or {'喂养': TABLE_ID}
@@ -384,6 +389,8 @@ def create(payload):
     side = payload.get('side') or infer_side(payload.get('raw'))
     if not side and kind == '泵奶':
         side = '双侧'          # 泵奶没说侧别时默认双侧
+    if not side and kind == '喂奶' and int(payload.get('minutes') or 0) > 0:
+        side = '双侧'          # 喂奶报了时长但没说哪侧，默认双侧
     if side:
         f['侧别'] = side
     if kind == '喂奶':
@@ -710,7 +717,21 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def _client_ip(self):
+        ip = (self.client_address or ('',))[0]
+        return ip[7:] if ip.startswith('::ffff:') else ip
+
+    def _write_allowed(self):
+        """写接口鉴权：配置了 write_key 时，非本机来源必须带正确密钥。"""
+        if not WRITE_KEY:
+            return True
+        if self._client_ip() in LOCAL_HOSTS:
+            return True
+        got = self.headers.get('X-Bridge-Key') or ''
+        return hmac.compare_digest(got.encode(), WRITE_KEY.encode())
+
     def _send(self, obj, code=200):
+
         b = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header('Content-Type', 'application/json')
@@ -754,6 +775,10 @@ class H(BaseHTTPRequestHandler):
             self._send({'ok': False}, 404)
 
     def do_POST(self):
+        if not self._write_allowed():
+            print(f'拒绝写入：来源 {self._client_ip()} {self.path}', flush=True)
+            self._send({'ok': False, 'error': 'write forbidden'}, 403)
+            return
         n = int(self.headers.get('Content-Length', 0))
         try:
             body = json.loads(self.rfile.read(n) or b'{}')

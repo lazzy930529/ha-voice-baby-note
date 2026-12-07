@@ -5,6 +5,7 @@
   "table_id": "替换成「喂养」表的 table_id",
   "ha_base": "http://127.0.0.1:8123",
   "port": 8735,
+  "write_key": "可选：留空则不校验。填了以后，非本机来源调 /record、/ask 必须带 X-Bridge-Key 头",
   "sleep_remind_hours": "9-19",
   "tables": {
     "喂养": "替换成 table_id",
