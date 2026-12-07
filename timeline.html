@@ -268,7 +268,6 @@
     #refresh { display: none; }       /* 手机端不用按钮，改下拉刷新 */
     /* 手机端：「上次更新」挪到标题行靠右，工具条只放 7/14/30 天 + 明细 + 设置，保证不换行 */
     header { flex-wrap: nowrap; align-items: baseline; gap: 8px; }
-    #range { display: none; }
     #status { margin-left: auto; white-space: nowrap; font-size: 11px; }
     .bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
     .bar .seg { flex: 0 0 auto; }
@@ -456,7 +455,6 @@
 <div class="card">
   <header>
     <h1>悦悦 · 喂养 / 睡眠时间轴</h1>
-    <div class="sub" id="range">近 30 天</div>
     <span class="status" id="status">加载中…</span>
   </header>
 
@@ -625,7 +623,6 @@ function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
 function parse(s) { return s ? new Date(s) : null; }
 
 async function load(manual) {
-  document.getElementById('range').textContent = '近 ' + days + ' 天';
   if (loading) return;
   loading = true;
   statusEl.textContent = manual ? '刷新中…' : '加载中…';
@@ -1915,7 +1912,6 @@ window.addEventListener('resize', () => {
 });
 
 document.querySelectorAll('#days button').forEach(b => b.classList.toggle('on', +b.dataset.days === days));
-document.getElementById('range').textContent = '近 ' + days + ' 天';
 buildLegend();
 // ---- 预警阈值设置 ----
 const cfgBtn = document.getElementById('cfg');
