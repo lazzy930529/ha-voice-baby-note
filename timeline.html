@@ -383,13 +383,19 @@
   .dtl-head span { font-size: 12px; color: var(--muted); }
   .dtl-head button { margin-left: auto; }
   .dtl-list { overflow: auto; -webkit-overflow-scrolling: touch; padding: 2px 0 8px; }
-  .drow { display: grid; grid-template-columns: 96px 84px minmax(0, 1fr); gap: 10px; align-items: baseline;
+  .drow { display: grid; grid-template-columns: 96px 84px minmax(0, 1fr); gap: 3px 10px; align-items: baseline;
           padding: 9px 16px; border-bottom: 1px solid rgba(60, 110, 85, .07); }
   .drow:last-child { border-bottom: 0; }
   .drow .dt { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .drow .dk { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #3c4842; }
   .drow .dk i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .drow .dd { font-size: 12.5px; color: #55625a; line-height: 1.5; }
+  /* 原话：单行省略，点一下展开全文 */
+  .drow .draw { grid-column: 3; font-size: 11.5px; line-height: 1.45; color: #93a098; cursor: pointer;
+                overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .drow .draw.open { white-space: normal; word-break: break-word; color: #6f7d75; }
+  .drow .draw.sole { color: #55625a; }
+  .drow .draw::before { content: "原话 "; opacity: .72; }
   .dtl-empty { padding: 34px 16px; text-align: center; font-size: 13px; color: var(--muted); }
   body.night .dtl-panel { background: #101713; border: 1px solid #1f2a25; }
   body.night .dtl-head { border-bottom-color: #232d28; }
@@ -397,6 +403,9 @@
   body.night .drow { border-bottom-color: rgba(150, 200, 172, .08); }
   body.night .drow .dk { color: #dbe6e0; }
   body.night .drow .dd { color: #a8b8af; }
+  body.night .drow .draw { color: #7f8c84; }
+  body.night .drow .draw.open { color: #b1c1b7; }
+  body.night .drow .draw.sole { color: #a8b8af; }
   body.night #detailBtn { background: #141a17; border-color: #232d28; color: #c8d5cd; }
   body.night .segmini { border-color: #232d28; }
   body.night .segmini button { background: #141a17; color: #a6b6ad; }
@@ -1828,7 +1837,7 @@ function evDetail(e) {
   } else if (e.amt) {
     p.push(Math.round(e.amt) + 'ml');
   }
-  if (!p.length && e.raw) p.push(e.raw.slice(0, 40));
+  if (!p.length) return '—';
   return p.join(' · ');
 }
 
@@ -1842,10 +1851,15 @@ function renderDetail() {
   dtlList.innerHTML = evs.map(e => {
     const d = parse(e.start);
     const name = isPump(e) ? '吸奶' : e.kind;
-    return '<div class="drow" title="' + esc(e.raw || '') + '">'
+    const raw = (e.raw || '').trim();
+    const det = evDetail(e);
+    const hasDet = det !== '—';
+    return '<div class="drow">'
       + '<div class="dt">' + md(d) + ' ' + hhmm(d) + '</div>'
       + '<div class="dk"><i style="background:' + colorOf(e.kind) + '"></i>' + esc(name) + '</div>'
-      + '<div class="dd">' + esc(evDetail(e)) + '</div>'
+      + (hasDet ? '<div class="dd">' + esc(det) + '</div>'
+                : (raw ? '' : '<div class="dd">—</div>'))
+      + (raw ? '<div class="draw' + (hasDet ? '' : ' sole') + '" title="点击展开／收起完整原话">' + esc(raw) + '</div>' : '')
       + '</div>';
   }).join('');
   dtlList.scrollTop = keepTop;
@@ -1854,6 +1868,7 @@ function openDetail() { dtl.hidden = false; renderDetail(); }
 document.getElementById('detailBtn').addEventListener('click', openDetail);
 document.getElementById('dtlClose').addEventListener('click', () => { dtl.hidden = true; });
 dtl.addEventListener('click', e => { if (e.target === dtl) dtl.hidden = true; });
+dtlList.addEventListener('click', e => { const r = e.target.closest('.draw'); if (r) r.classList.toggle('open'); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !dtl.hidden) dtl.hidden = true; });
 
 // ---------- 手机端下拉刷新 ----------
