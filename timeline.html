@@ -79,7 +79,6 @@
   }
   .btn:active { background: #f2f4f2; }
   .status { font-size: 12px; color: var(--muted); }
-  .status .ss { display: none; }
   #detailBtn { margin-left: auto; }
   #refresh { margin-left: 0; }
   .iconbtn {
@@ -270,9 +269,8 @@
     /* 手机端保持一行：隐藏「上次更新」四个字只留时间，把宽度让给明细和设置 */
     .bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
     .bar .seg button { padding: 6px 8px; }
-    #status { margin-left: 0; white-space: nowrap; font-size: 11.5px; }
-    #status .sl { display: none; }
-    #status .ss { display: inline; }
+    #status { margin-left: 0; white-space: nowrap; font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
     #detailBtn { margin-left: auto; flex: 0 0 auto; }
     #cfg { flex: 0 0 auto; }
     .dtl { padding: 8px; }
@@ -640,7 +638,7 @@ async function load(manual) {
     draw();
     scheduleFit();
     renderDetail();
-    statusEl.innerHTML = '<span class="sl">上次更新 </span><span class="ss">更新 </span>' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    statusEl.textContent = '上次更新 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
   } catch (e) {
     errEl.hidden = false;
     errEl.textContent = '取数失败：' + e.message + '（仍显示上一版）';
