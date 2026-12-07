@@ -60,7 +60,7 @@ LOCAL_HOSTS = {'127.0.0.1', '::1', 'localhost'}
 
 # 分表：类型 → 表名；表名 → table_id
 TABLE_IDS = CFG.get('tables') or {'喂养': TABLE_ID}
-KIND_TABLE = {'喂奶': '喂养', '吐奶': '喂养', '辅食': '喂养', '喝水': '喂养', '其他': '喂养', '泵奶': '泵奶',
+KIND_TABLE = {'喂奶': '喂养', '吐奶': '喂养', '辅食': '喂养', '喝水': '喂养', '其他': '喂养', '吸奶': '吸奶', '泵奶': '吸奶',
               '尿尿': '排泄', '便便': '排泄',
               '睡眠': '睡眠', '醒来': '睡眠',
               '体温': '生长', '体重': '生长', '身高': '生长'}
@@ -70,7 +70,7 @@ TABLE_FIELDS = {
     '排泄': ['记录时间', '类型', '原话', '来源'],
     '睡眠': ['记录时间', '类型', '结束时间', '原话', '来源'],
     '生长': ['记录时间', '类型', '体温(℃)', '体重(kg)', '身高(cm)', '原话', '来源'],
-    '泵奶': ['记录时间', '毫升(ml)', '侧别', '时长(分钟)', '原话', '来源'],
+    '吸奶': ['记录时间', '毫升(ml)', '侧别', '时长(分钟)', '原话', '来源'],
 }
 
 TIMELINE_FILE = HERE / 'timeline.html'
@@ -359,6 +359,8 @@ def infer_milk(raw):
 
 def create(payload):
     kind = payload.get('kind')
+    if kind == '泵奶':
+        kind = '吸奶'          # 旧说法/旧自动化仍会传「泵奶」，统一按「吸奶」落库
     if kind == '醒来':
         return close_sleep(payload)
     when = payload.get('time')
@@ -375,7 +377,7 @@ def create(payload):
     if kind == '睡眠' and payload.get('minutes'):
         f['结束时间'] = to_ms(end_dt)
     if payload.get('amt'):
-        amt_field = '水量(ml)' if kind == '喝水' else ('毫升(ml)' if kind == '泵奶' else '奶量(ml)')
+        amt_field = '水量(ml)' if kind == '喝水' else ('毫升(ml)' if kind == '吸奶' else '奶量(ml)')
         f[amt_field] = float(payload['amt'])
     if payload.get('value') is not None:
         if kind == '体温':
@@ -387,8 +389,8 @@ def create(payload):
     if payload.get('minutes') and tname != '睡眠':   # 睡眠时长是飞书公式列，不写
         f['时长(分钟)'] = int(payload['minutes'])
     side = payload.get('side') or infer_side(payload.get('raw'))
-    if not side and kind == '泵奶':
-        side = '双侧'          # 泵奶没说侧别时默认双侧
+    if not side and kind == '吸奶':
+        side = '双侧'          # 吸奶没说侧别时默认双侧
     if not side and kind == '喂奶' and int(payload.get('minutes') or 0) > 0:
         side = '双侧'          # 喂奶报了时长但没说哪侧，默认双侧
     if side:
@@ -415,7 +417,7 @@ def create(payload):
         for it in _table_rows(tname):
             if (it.get('原话') or '').strip() != raw_txt:
                 continue
-            if (it.get('类型') or None) != (kind if tname != '泵奶' else None):
+            if (it.get('类型') or None) != (kind if tname != '吸奶' else None):
                 continue
             prev = to_dt(it.get('记录时间'))
             if not prev or abs((when_dt - prev).total_seconds()) > 300:
@@ -465,8 +467,8 @@ def build_timeline(days=30):
         for x in _table_rows(table):
             t = to_dt(x.get('记录时间'))
             kind = x.get('类型')
-            if not kind and x.get('表') == '泵奶':
-                kind = '泵奶'          # 泵奶表没有「类型」字段，按表名补齐
+            if not kind and x.get('表') in ('吸奶', '泵奶'):
+                kind = '吸奶'          # 吸奶表没有「类型」字段，按表名补齐（兼容旧表名「泵奶」）
             if not t or not kind:
                 continue
             end = to_dt(x.get('结束时间')) if x.get('结束时间') else None
@@ -528,7 +530,7 @@ def answer(text):
     baby_words = ('宝宝', '悦悦', '宝贝', '闺女', '女儿', '孩子', '娃')
     if (('泵' in text) or ('吸奶' in text) or ('吸了' in text) or ('挤奶' in text) or ('挤了' in text)
             or ('打奶' in text) or ('吸的' in text)) and not any(w in text for w in baby_words):
-        subj = '泵奶'
+        subj = '吸奶'
     elif '辅食' in text or '米糊' in text or '果泥' in text or '粥' in text:
         subj = '辅食'
     elif '喝水' in text or '喂水' in text:
@@ -554,8 +556,8 @@ def answer(text):
         gap = now - to_dt(feeds[-1]['记录时间'])
         return f"距上次喂奶已经{gap.seconds // 3600}小时{gap.seconds % 3600 // 60}分钟。"
 
-    if subj == '泵奶':
-        pumps = [x for x in rs if (x.get('表') == '泵奶' or x.get('毫升(ml)')) and to_dt(x.get('记录时间'))]
+    if subj == '吸奶':
+        pumps = [x for x in rs if (x.get('表') in ('吸奶', '泵奶') or x.get('毫升(ml)')) and to_dt(x.get('记录时间'))]
         pumps.sort(key=lambda x: to_dt(x['记录时间']))
 
         def fmtp(x):
@@ -570,30 +572,30 @@ def answer(text):
             return '，'.join(parts)
 
         if not pumps:
-            return '还没有泵奶记录。'
+            return '还没有吸奶记录。'
         if '昨天' in text:
             items = [x for x in pumps if to_dt(x['记录时间']).date() == now.date() - dt.timedelta(days=1)]
             if not items:
-                return '昨天没有泵奶记录。'
+                return '昨天没有吸奶记录。'
             ml = sum(int(x.get('毫升(ml)') or 0) for x in items)
-            return f"昨天泵奶{len(items)}次" + (f"，共{ml}毫升。" if ml else '。')
+            return f"昨天吸奶{len(items)}次" + (f"，共{ml}毫升。" if ml else '。')
         if ('今天' in text) or ('总共' in text) or ('一共' in text) or ('合计' in text):
             items = [x for x in pumps if to_dt(x['记录时间']).date() == now.date()]
             if not items:
-                return '今天还没有泵奶记录。'
+                return '今天还没有吸奶记录。'
             ml = sum(int(x.get('毫升(ml)') or 0) for x in items)
             t = to_dt(items[-1]['记录时间'])
             tail = f"{t.hour}点{t.minute:02d}分"
             if items[-1].get('侧别'):
                 tail += items[-1]['侧别'] if str(items[-1]['侧别']).endswith('侧') else f"{items[-1]['侧别']}侧"
-            return (f"今天泵奶{len(items)}次" + (f"，共{ml}毫升" if ml else '')
+            return (f"今天吸奶{len(items)}次" + (f"，共{ml}毫升" if ml else '')
                     + f"。最近一次是{tail}。")
         last = pumps[-1]
         gap = now - to_dt(last['记录时间'])
         mins = gap.seconds // 60
         when = '就是刚刚' if mins < 10 else (
             f"距今{mins // 60}小时{mins % 60}分钟" if mins >= 60 else f"距今{mins}分钟")
-        return f"上次泵奶是{to_dt(last['记录时间']):%m月%d日}{fmtp(last)}，{when}。"
+        return f"上次吸奶是{to_dt(last['记录时间']):%m月%d日}{fmtp(last)}，{when}。"
 
     if subj == '体温':
         rows_ = [x for x in rs if x.get('类型') == '体温' and x.get('体温(℃)')]

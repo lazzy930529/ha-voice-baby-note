@@ -242,13 +242,13 @@
           {%- for w in qwords -%}{%- if w in t -%}{%- set isq.v = true -%}{%- endif -%}
           {%- endfor -%}
           {%- if '?' in t or '？' in t -%}{%- set isq.v = true -%}{%- endif -%}
-          {#- 泵奶：妈妈侧动作，关键词族 + 同音，且不含宝宝主语才算泵奶（含宝宝=亲喂） -#}
+          {#- 吸奶：妈妈侧动作，关键词族 + 同音，且不含宝宝主语才算吸奶（含宝宝=亲喂） -#}
           {%- set pump = ('泵奶' in t) or ('棒奶' in t) or ('邦奶' in t) or ('泵乃' in t) or ('棒乃' in t) or ('打奶' in t) or ('吸奶' in t) or ('西奶' in t) or ('熙奶' in t) or ('吸乃' in t) or ('挤奶' in t) or ('几奶' in t) or ('机奶' in t) or ('抽奶' in t) or ('吸出来' in t) or ('泵了' in t) or ('吸了' in t) or ('挤了' in t) -%}
           {%- set cleaning = ('洗' in t) or ('消毒' in t) or ('刷' in t) -%}
-          {%- if pump and (not baby) and (not cleaning) -%}{%- set kind = '泵奶' -%}{%- endif -%}
-          {%- set ctx = states('input_datetime.baby_ctx') -%}{%- set ctx_ok = false -%}{%- set has_signal = amt > 0 or dur > 0 or tp > 0 or wtkg > 0 or ht > 0 or ('屎' in t) or ('尿' in t) or ('吐' in t) or ('便' in t) or ('睡' in t) or ('醒' in t) -%}{%- if ctx not in ['unknown','unavailable','None','none',''] and has_signal -%}{%- set gap = as_timestamp(now()) - as_timestamp(ctx) -%}{%- if gap >= 0 and gap <= 20 -%}{%- set ctx_ok = true -%}{%- endif -%}{%- endif -%}{%- set baby = baby or ctx_ok -%}{{ {'kind':(kind if (baby or kind == '泵奶') else '其他'),'isq':isq.v,'baby':baby,'ts':dt.isoformat(),'ts_epoch':dt.timestamp(),
+          {%- if pump and (not baby) and (not cleaning) -%}{%- set kind = '吸奶' -%}{%- endif -%}
+          {%- set ctx = states('input_datetime.baby_ctx') -%}{%- set ctx_ok = false -%}{%- set has_signal = amt > 0 or dur > 0 or tp > 0 or wtkg > 0 or ht > 0 or ('屎' in t) or ('尿' in t) or ('吐' in t) or ('便' in t) or ('睡' in t) or ('醒' in t) -%}{%- if ctx not in ['unknown','unavailable','None','none',''] and has_signal -%}{%- set gap = as_timestamp(now()) - as_timestamp(ctx) -%}{%- if gap >= 0 and gap <= 20 -%}{%- set ctx_ok = true -%}{%- endif -%}{%- endif -%}{%- set baby = baby or ctx_ok -%}{{ {'kind':(kind if (baby or kind == '吸奶') else '其他'),'isq':isq.v,'baby':baby,'ts':dt.isoformat(),'ts_epoch':dt.timestamp(),
           'amt':amt,'dur':dur,'side':side,'temp':tp,'wtkg':wtkg,'wt_raw':wt_raw,'ht':ht,
-          'period':pn.p,'has_time':has_time,'txt':t,'subject':(baby or kind == '泵奶')} | tojson }}
+          'period':pn.p,'has_time':has_time,'txt':t,'subject':(baby or kind == '吸奶')} | tojson }}
         d: "{{ p | from_json }}"
     - action: input_text.set_value
       target:
@@ -261,7 +261,7 @@
       then:
         - variables:
             emoji: >-
-              {{ {'喂奶':'🍼','泵奶':'🥛','尿尿':'🧷','便便':'💩','睡眠':'😴','醒来':'☀️','喝水':'💧','辅食':'🥣','吐奶':'🤮','体温':'🌡','体重':'⚖','身高':'📏'}.get(d.kind,'📝') }}
+              {{ {'喂奶':'🍼','吸奶':'🥛','泵奶':'🥛','尿尿':'🧷','便便':'💩','睡眠':'😴','醒来':'☀️','喝水':'💧','辅食':'🥣','吐奶':'🤮','体温':'🌡','体重':'⚖','身高':'📏'}.get(d.kind,'📝') }}
             detail: >-
               {%- set parts = [] -%}
               {%- if d.amt > 0 -%}{%- set parts = parts + [(d.amt | round(0) | int | string) ~ 'ml'] -%}{%- endif -%}

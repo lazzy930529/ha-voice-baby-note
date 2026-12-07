@@ -60,7 +60,7 @@
     white-space: nowrap; flex: 0 0 auto;
   }
   body.night .chip[data-k="便便"] .sw { background: #c48a52 !important; }
-  body.night .chip[data-k="泵奶"] .sw { background: #b394ea !important; }
+  body.night .chip[data-k="吸奶"] .sw { background: #b394ea !important; }
   .chip .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
   .chip.off { color: #b2bbb5; background: #f4f6f5; border-color: #f0f2f1; text-decoration: line-through; }
   .chip.off .sw { background: #ccd3ce !important; }
@@ -272,7 +272,7 @@
     .dgrid .grip, .dgrid .rsz, .dgrid .dhide { display: none !important; }
   }
   /* 平板横屏/矮屏（如 MatePad Air 12" 浏览器内 1120×660 左右）：整体收紧，把高度让给时间轴 */
-  /* 平板竖屏（如 MatePad Air 12" 约 736×1050）：喂奶/泵奶两卡一行，今日数据横跨整行四项并排 */
+  /* 平板竖屏（如 MatePad Air 12" 约 736×1050）：喂奶/吸奶两卡一行，今日数据横跨整行四项并排 */
   @media (min-width: 561px) and (max-width: 900px) {
     .today .tgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .today .stats-card { grid-column: 1 / -1; }
@@ -498,7 +498,7 @@
 
 <script>
 const DAY_MS = 86400000;
-const NIGHT_COLOR = { '便便': '#c48a52', '泵奶': '#b394ea' };
+const NIGHT_COLOR = { '便便': '#c48a52', '吸奶': '#b394ea', '泵奶': '#b394ea' };
 const colorOf = k => (document.body.classList.contains('night') && NIGHT_COLOR[k]) ? NIGHT_COLOR[k] : (COLORS[k] || '#b9c4bd');
 const COLORS = {
   '睡眠': '#a6d8bd',
@@ -506,7 +506,8 @@ const COLORS = {
   '喂奶': '#fbe5b6',
   '便便': '#6b4220',
   '尿尿': '#b7c53c',
-  '泵奶': '#8f63cf',
+  '吸奶': '#8f63cf',
+  '泵奶': '#8f63cf',          // 旧数据兼容
   '辅食': '#a8cbe8',
   '喝水': '#83b8dc',
   '吐奶': '#f4622f',
@@ -517,10 +518,11 @@ const SERIES = [
   { kinds: ['喂奶'], name: '喂奶' },
   { kinds: ['便便'], name: '便便' },
   { kinds: ['尿尿'], name: '尿尿' },
-  { kinds: ['泵奶'], name: '泵奶' },
+  { kinds: ['吸奶', '泵奶'], name: '吸奶' },
   { kinds: ['辅食', '喝水'], name: '辅食/喝水' },
   { kinds: ['吐奶'], name: '吐奶' },
 ];
+const isPump = e => e.kind === '吸奶' || e.kind === '泵奶';   // 旧数据里类型还是「泵奶」
 const hidden = new Set();
 const NO_PLOT = new Set(['体重', '身高', '体温']);
 const DEF_AUTO = 30;                 // 自动刷新默认 30 秒
@@ -619,7 +621,7 @@ function layout() {
 }
 
 let lastFeedAt = null;      // 最近一次喂奶时刻，供倒计时刷新用
-let lastPumpAt = null;      // 最近一次泵奶时刻
+let lastPumpAt = null;      // 最近一次吸奶时刻
 const DEF_WARN = 2, DEF_ALERT = 3;   // 预警默认：2 小时变橙、3 小时变红
 
 function getCfg() {
@@ -680,6 +682,7 @@ function renderToday() {
 
   const today = evs.filter(e => parse(e.start) && parse(e.start) >= dayStart);
   const cnt = k => today.filter(e => e.kind === k).length;
+  const todayPump = today.filter(isPump);
   const amt = k => Math.round(today.filter(e => e.kind === k).reduce((a, e) => a + (e.amt || 0), 0));
 
   // 今日睡眠：跨零点按与「今天 0 点到现在」的重叠时长算
@@ -698,11 +701,11 @@ function renderToday() {
       + (lf.amt ? ' · ' + Math.round(lf.amt) + 'ml' : '')
     : '还没有喂奶记录';
 
-  // 最近一次泵奶：母乳 + 双侧的喂奶视同「排空了奶」，同样算作一次泵奶节点，
-  // 这样喂完母乳双侧，距上次泵奶的计时会从这次喂奶重新开始。
+  // 最近一次吸奶：母乳 + 双侧的喂奶视同「排空了奶」，同样算作一次吸奶节点，
+  // 这样喂完母乳双侧，距上次吸奶的计时会从这次喂奶重新开始。
   const pumpish = evs
     .filter(e => parse(e.start) && parse(e.start) <= now
-      && (e.kind === '泵奶' || (e.kind === '喂奶' && e.milk === '母乳' && e.side === '双侧')))
+      && (isPump(e) || (e.kind === '喂奶' && e.milk === '母乳' && e.side === '双侧')))
     .sort((a, b) => parse(a.start) - parse(b.start));
   const lp = pumpish.length ? pumpish[pumpish.length - 1] : null;
   lastPumpAt = lp ? parse(lp.start) : null;
@@ -710,7 +713,7 @@ function renderToday() {
     ? hhmm(parse(lp.start))
       + (lp.kind === '喂奶' ? ' · 母乳双侧' : (lp.side ? ' · ' + lp.side : ''))
       + (lp.amt ? ' · ' + Math.round(lp.amt) + 'ml' : '')
-    : '还没有泵奶记录';
+    : '还没有吸奶记录';
 
   const hrs = lastFeedAt ? (now - lastFeedAt) / 3600000 : 0;
   todayEl.className = 'today ' + (lastFeedAt ? stateOf(hrs) : '');
@@ -722,7 +725,7 @@ function renderToday() {
         <div class="s">${lfSub}</div>
       </section>
       <section class="tcard pump">
-        <div class="k">距上次泵奶</div>
+        <div class="k">距上次吸奶</div>
         <div class="v" id="agoPump">${lastPumpAt ? agoCell(now - lastPumpAt) : '—'}</div>
         <div class="s">${lpSub}</div>
       </section>
@@ -731,7 +734,7 @@ function renderToday() {
         <div class="stats">
       <span><i>喂奶</i><b>${cnt('喂奶')}</b>次 · <b>${amt('喂奶')}</b>ml</span>
       <span><i>睡眠</i><b>${(sleepMin / 60).toFixed(1)}</b>h · <b>${sleepSeg}</b>段</span>
-      <span><i>泵奶</i><b>${cnt('泵奶')}</b>次 · <b>${amt('泵奶')}</b>ml</span>
+      <span><i>吸奶</i><b>${todayPump.length}</b>次 · <b>${Math.round(todayPump.reduce((a, e) => a + (e.amt || 0), 0))}</b>ml</span>
       <span><i>排泄</i><b>${cnt('尿尿')}</b>尿 · <b>${cnt('便便')}</b>便</span>
         </div>
       </section>
@@ -1058,7 +1061,7 @@ function fillBuckets(out, evs) {
       b.ml += e.amt || 0;
       if (e.milk === '配方奶') b.fm++; else b.bm++;
       feeds.push(st);
-    } else if (e.kind === '泵奶') {
+    } else if (isPump(e)) {
       b.pumpMl += e.amt || 0; b.pumpCnt++;
     } else if (e.kind === '尿尿') b.pee++;
     else if (e.kind === '便便') b.poo++;
@@ -1078,7 +1081,7 @@ const DASH_META = {
   ml:     { title: '每日喂奶量', span: 2, rows: 1 },
   feeds:  { title: '每日喂奶次数', span: 2, rows: 1 },
   sleep:  { title: '每日睡眠', span: 2, rows: 1 },
-  pump:   { title: '每日泵奶量', span: 2, rows: 1 },
+  pump:   { title: '每日吸奶量', span: 2, rows: 1 },
   poop:   { title: '每日排泄', span: 2, rows: 1 },
   side:   { title: '喂奶侧别占比', span: 2, rows: 1 },
   gap:    { title: '每日平均喂奶间隔', span: 2, rows: 1 },
@@ -1173,7 +1176,7 @@ function dashSpecs(out) {
 
   const pv = out.map(x => x.pumpMl);
   S.pump = { labels: L, kind: 'line', unit: 'ml',
-    series: [{ name: '泵奶', color: COLORS['泵奶'], values: pv }],
+    series: [{ name: '吸奶', color: COLORS['吸奶'], values: pv }],
     note: '共 ' + Math.round(sum(pv)) + ' ml' };
 
   S.poop = { labels: L, kind: 'group', unit: '次',
@@ -1899,7 +1902,7 @@ function tickSV() {
 sv.addEventListener('click', closeSV);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sv.hidden) closeSV(); });
 setInterval(tickSV, 1000);
-setInterval(tickAgo, 10000);        // 「距上次喂奶/泵奶」实时走
+setInterval(tickAgo, 10000);        // 「距上次喂奶/吸奶」实时走
 setInterval(nightCheck, 30000);
 startAuto();
 document.addEventListener('visibilitychange', () => {
