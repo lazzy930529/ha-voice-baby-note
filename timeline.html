@@ -698,15 +698,17 @@ function renderToday() {
       + (lf.amt ? ' · ' + Math.round(lf.amt) + 'ml' : '')
     : '还没有喂奶记录';
 
-  // 最近一次泵奶
-  const pumps = evs
-    .filter(e => e.kind === '泵奶' && parse(e.start) && parse(e.start) <= now)
+  // 最近一次泵奶：母乳 + 双侧的喂奶视同「排空了奶」，同样算作一次泵奶节点，
+  // 这样喂完母乳双侧，距上次泵奶的计时会从这次喂奶重新开始。
+  const pumpish = evs
+    .filter(e => parse(e.start) && parse(e.start) <= now
+      && (e.kind === '泵奶' || (e.kind === '喂奶' && e.milk === '母乳' && e.side === '双侧')))
     .sort((a, b) => parse(a.start) - parse(b.start));
-  const lp = pumps.length ? pumps[pumps.length - 1] : null;
+  const lp = pumpish.length ? pumpish[pumpish.length - 1] : null;
   lastPumpAt = lp ? parse(lp.start) : null;
   const lpSub = lp
     ? hhmm(parse(lp.start))
-      + (lp.side ? ' · ' + lp.side : '')
+      + (lp.kind === '喂奶' ? ' · 母乳双侧' : (lp.side ? ' · ' + lp.side : ''))
       + (lp.amt ? ' · ' + Math.round(lp.amt) + 'ml' : '')
     : '还没有泵奶记录';
 
