@@ -478,6 +478,7 @@ def build_timeline(days=30):
                 ev.append({'kind': '睡眠', 'start': t.isoformat(timespec='minutes'),
                            'end': end.isoformat(timespec='minutes') if end else None,
                            'minutes': int(x['时长(分钟)']) if x.get('时长(分钟)') is not None else None,
+                           'raw': (x.get('原话') or '')[:120],
                            'open': end is None})
                 continue
             if t.date() < start_date or t > now + dt.timedelta(minutes=2):
@@ -492,6 +493,10 @@ def build_timeline(days=30):
                 gv = x.get('体重(kg)') or x.get('身高(cm)') or x.get('体温(℃)')
                 if gv is not None:
                     item['value'] = float(gv)
+            if x.get('时长(分钟)') is not None:
+                item['minutes'] = int(x['时长(分钟)'])
+            if x.get('原话'):
+                item['raw'] = x['原话'][:120]
             if kind == '喂奶':
                 m = x.get('奶种') or '母乳'
                 if isinstance(m, list):

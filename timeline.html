@@ -79,7 +79,8 @@
   }
   .btn:active { background: #f2f4f2; }
   .status { font-size: 12px; color: var(--muted); }
-  #refresh { margin-left: auto; }
+  #detailBtn { margin-left: auto; }
+  #refresh { margin-left: 0; }
   .iconbtn {
     width: 32px; height: 32px; padding: 0;
     display: inline-flex; align-items: center; justify-content: center;
@@ -266,6 +267,10 @@
     .legend { margin-left: 0; width: 100%; }
     #refresh { display: none; }       /* 手机端不用按钮，改下拉刷新 */
     .bar .status { margin-left: auto; }
+    .dtl { padding: 8px; }
+    .dtl-panel { max-height: 90vh; border-radius: 12px; }
+    .drow { grid-template-columns: 74px 66px minmax(0, 1fr); gap: 8px; padding: 9px 11px; }
+    .dtl-head { padding: 12px 12px 10px; }
   }
   @media (max-width: 699px) {
     .dgrid { --cols: 2; grid-auto-rows: 172px; }
@@ -367,6 +372,32 @@
   body.night .pop input { background: #0c110e; border-color: #232d28; color: #e2ece6; }
   body.night .pop button { background: #141a17; border-color: #232d28; color: #c8d5cd; }
   body.night .pop button.primary { background: #2f6f4b; border-color: #2f6f4b; }
+  /* ---------- 明细数据弹层 ---------- */
+  .dtl { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center;
+         padding: 16px; background: rgba(18, 26, 22, .44); }
+  .dtl[hidden] { display: none; }
+  .dtl-panel { width: min(760px, 100%); max-height: min(86vh, 920px); display: flex; flex-direction: column;
+               background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 18px 50px rgba(15, 25, 20, .28); }
+  .dtl-head { display: flex; align-items: baseline; gap: 10px; padding: 14px 16px 11px; border-bottom: 1px solid var(--line); }
+  .dtl-head b { font-size: 15px; }
+  .dtl-head span { font-size: 12px; color: var(--muted); }
+  .dtl-head button { margin-left: auto; }
+  .dtl-list { overflow: auto; -webkit-overflow-scrolling: touch; padding: 2px 0 8px; }
+  .drow { display: grid; grid-template-columns: 96px 84px minmax(0, 1fr); gap: 10px; align-items: baseline;
+          padding: 9px 16px; border-bottom: 1px solid rgba(60, 110, 85, .07); }
+  .drow:last-child { border-bottom: 0; }
+  .drow .dt { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .drow .dk { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #3c4842; }
+  .drow .dk i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .drow .dd { font-size: 12.5px; color: #55625a; line-height: 1.5; }
+  .dtl-empty { padding: 34px 16px; text-align: center; font-size: 13px; color: var(--muted); }
+  body.night .dtl-panel { background: #101713; border: 1px solid #1f2a25; }
+  body.night .dtl-head { border-bottom-color: #232d28; }
+  body.night .dtl-head b { color: #e6efe9; }
+  body.night .drow { border-bottom-color: rgba(150, 200, 172, .08); }
+  body.night .drow .dk { color: #dbe6e0; }
+  body.night .drow .dd { color: #a8b8af; }
+  body.night #detailBtn { background: #141a17; border-color: #232d28; color: #c8d5cd; }
   body.night .segmini { border-color: #232d28; }
   body.night .segmini button { background: #141a17; color: #a6b6ad; }
   body.night .segmini button + button { border-left-color: #232d28; }
@@ -420,6 +451,7 @@
     <span class="status" id="status">加载中…</span>
     <span class="pill" id="zoompill" hidden></span>
     <span class="pill" id="openpill" hidden></span>
+    <button class="btn" id="detailBtn" title="查看明细数据">明细</button>
     <button class="btn iconbtn" id="refresh" title="刷新" aria-label="刷新">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -487,7 +519,16 @@
   </section>
   <p class="err" id="err" hidden></p>
 </div>
-<footer>数据来自飞书 Base · 每 2 分钟自动刷新 · 双指缩放 / 拖动平移 / 双击复位</footer>
+<div class="dtl" id="dtl" hidden>
+  <div class="dtl-panel" role="dialog" aria-modal="true" aria-label="明细数据">
+    <div class="dtl-head">
+      <b>明细数据</b><span id="dtlRange"></span>
+      <button class="btn" id="dtlClose">关闭</button>
+    </div>
+    <div class="dtl-list" id="dtlList"></div>
+  </div>
+</div>
+<footer>数据来自飞书 Base · 默认 30 秒自动刷新（齿轮里可改） · 双指缩放 / 拖动平移 / 双击复位</footer>
 
 <div id="screensaver" hidden>
   <div class="sv-label">宝宝已睡</div>
@@ -581,6 +622,7 @@ async function load(manual) {
     tickSV();
     draw();
     scheduleFit();
+    renderDetail();
     statusEl.textContent = '上次更新 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
   } catch (e) {
     errEl.hidden = false;
@@ -1758,6 +1800,61 @@ document.getElementById('days').addEventListener('click', e => {
   load(true);
 });
 document.getElementById('refresh').addEventListener('click', () => load(true));
+
+// ---------- 明细数据弹层 ----------
+const dtl = document.getElementById('dtl');
+const dtlList = document.getElementById('dtlList');
+const dtlRange = document.getElementById('dtlRange');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function evDetail(e) {
+  const p = [];
+  if (e.kind === '喂奶') {
+    if (e.milk) p.push(e.milk);
+    if (e.side) p.push(e.side);
+    if (e.amt) p.push(Math.round(e.amt) + 'ml');
+    if (e.minutes) p.push(e.minutes + '分钟');
+  } else if (isPump(e)) {
+    if (e.side) p.push(e.side);
+    if (e.amt) p.push(Math.round(e.amt) + 'ml');
+    if (e.minutes) p.push(e.minutes + '分钟');
+  } else if (e.kind === '睡眠') {
+    const s = parse(e.start), en = e.end ? parse(e.end) : null;
+    if (en) p.push(hhmm(s) + '–' + hhmm(en));
+    if (e.minutes) p.push((e.minutes / 60).toFixed(1) + '小时');
+    if (e.open) p.push('进行中');
+  } else if (e.kind === '体温' || e.kind === '体重' || e.kind === '身高') {
+    if (e.value != null) p.push(e.value + (e.kind === '体温' ? '℃' : e.kind === '体重' ? 'kg' : 'cm'));
+  } else if (e.amt) {
+    p.push(Math.round(e.amt) + 'ml');
+  }
+  if (!p.length && e.raw) p.push(e.raw.slice(0, 40));
+  return p.join(' · ');
+}
+
+function renderDetail() {
+  if (dtl.hidden) return;
+  const keepTop = dtlList.scrollTop;        // 自动刷新时别把滚动位置顶回去
+  const evs = (payload && payload.events ? payload.events.slice() : [])
+    .sort((a, b) => parse(b.start) - parse(a.start));      // 记录时间倒序
+  dtlRange.textContent = '近 ' + days + ' 天 · 共 ' + evs.length + ' 条';
+  if (!evs.length) { dtlList.innerHTML = '<div class="dtl-empty">这段时间还没有记录</div>'; return; }
+  dtlList.innerHTML = evs.map(e => {
+    const d = parse(e.start);
+    const name = isPump(e) ? '吸奶' : e.kind;
+    return '<div class="drow" title="' + esc(e.raw || '') + '">'
+      + '<div class="dt">' + md(d) + ' ' + hhmm(d) + '</div>'
+      + '<div class="dk"><i style="background:' + colorOf(e.kind) + '"></i>' + esc(name) + '</div>'
+      + '<div class="dd">' + esc(evDetail(e)) + '</div>'
+      + '</div>';
+  }).join('');
+  dtlList.scrollTop = keepTop;
+}
+function openDetail() { dtl.hidden = false; renderDetail(); }
+document.getElementById('detailBtn').addEventListener('click', openDetail);
+document.getElementById('dtlClose').addEventListener('click', () => { dtl.hidden = true; });
+dtl.addEventListener('click', e => { if (e.target === dtl) dtl.hidden = true; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !dtl.hidden) dtl.hidden = true; });
 
 // ---------- 手机端下拉刷新 ----------
 const ptrEl = document.getElementById('ptr');
