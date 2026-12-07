@@ -79,6 +79,7 @@
   }
   .btn:active { background: #f2f4f2; }
   .status { font-size: 12px; color: var(--muted); }
+  .status .ss { display: none; }
   #detailBtn { margin-left: auto; }
   #refresh { margin-left: 0; }
   .iconbtn {
@@ -266,15 +267,14 @@
     h1 { font-size: 15px; }
     .legend { margin-left: 0; width: 100%; }
     #refresh { display: none; }       /* 手机端不用按钮，改下拉刷新 */
-    /* 手机端把工具条拆成两行：第一行「7/14/30 天 + 明细 + 设置」，第二行更新时间，避免设置被挤到第三行 */
-    .bar { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 6px 8px; }
-    .bar .seg { grid-column: 1; grid-row: 1; }
-    #status { grid-column: 1 / 3; grid-row: 2; margin-left: 0; }
-    #detailBtn { grid-column: 3; grid-row: 1; margin-left: 0; }
-    #cfg { grid-column: 4; grid-row: 1; }
-    #zoompill { grid-column: 3 / 5; grid-row: 2; justify-self: end; }
-    #openpill { grid-column: 3 / 5; grid-row: 2; justify-self: end; }
-    #pop { grid-column: 1 / -1; }
+    /* 手机端保持一行：隐藏「上次更新」四个字只留时间，把宽度让给明细和设置 */
+    .bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
+    .bar .seg button { padding: 6px 8px; }
+    #status { margin-left: 0; white-space: nowrap; font-size: 11.5px; }
+    #status .sl { display: none; }
+    #status .ss { display: inline; }
+    #detailBtn { margin-left: auto; flex: 0 0 auto; }
+    #cfg { flex: 0 0 auto; }
     .dtl { padding: 8px; }
     .dtl-panel { max-height: 90vh; border-radius: 12px; }
     .drow { grid-template-columns: 74px 66px minmax(0, 1fr); gap: 8px; padding: 9px 11px; }
@@ -640,7 +640,7 @@ async function load(manual) {
     draw();
     scheduleFit();
     renderDetail();
-    statusEl.textContent = '上次更新 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    statusEl.innerHTML = '<span class="sl">上次更新 </span><span class="ss">更新 </span>' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
   } catch (e) {
     errEl.hidden = false;
     errEl.textContent = '取数失败：' + e.message + '（仍显示上一版）';
