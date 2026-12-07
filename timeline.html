@@ -78,7 +78,7 @@
     border-radius: 9px; padding: 6px 12px; font-size: 12px; cursor: pointer; font-family: inherit;
   }
   .btn:active { background: #f2f4f2; }
-  .status { font-size: 12px; color: var(--muted); }
+  .status { font-size: 12px; color: var(--muted); margin-left: auto; }
   #detailBtn { margin-left: auto; }
   #refresh { margin-left: 0; }
   .iconbtn {
@@ -266,11 +266,13 @@
     h1 { font-size: 15px; }
     .legend { margin-left: 0; width: 100%; }
     #refresh { display: none; }       /* 手机端不用按钮，改下拉刷新 */
-    /* 手机端保持一行：隐藏「上次更新」四个字只留时间，把宽度让给明细和设置 */
+    /* 手机端：「上次更新」挪到标题行靠右，工具条只放 7/14/30 天 + 明细 + 设置，保证不换行 */
+    header { flex-wrap: nowrap; align-items: baseline; gap: 8px; }
+    #range { display: none; }
+    #status { margin-left: auto; white-space: nowrap; font-size: 11px; }
     .bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
-    .bar .seg button { padding: 6px 8px; }
-    #status { margin-left: 0; white-space: nowrap; font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-
+    .bar .seg { flex: 0 0 auto; }
+    .bar .seg button { padding: 6px 10px; }
     #detailBtn { margin-left: auto; flex: 0 0 auto; }
     #cfg { flex: 0 0 auto; }
     .dtl { padding: 8px; }
@@ -455,6 +457,7 @@
   <header>
     <h1>悦悦 · 喂养 / 睡眠时间轴</h1>
     <div class="sub" id="range">近 30 天</div>
+    <span class="status" id="status">加载中…</span>
   </header>
 
   <div class="bar">
@@ -463,7 +466,6 @@
       <button data-days="14">14 天</button>
       <button data-days="30">30 天</button>
     </div>
-    <span class="status" id="status">加载中…</span>
     <span class="pill" id="zoompill" hidden></span>
     <span class="pill" id="openpill" hidden></span>
     <button class="btn" id="detailBtn" title="查看明细数据">明细</button>
