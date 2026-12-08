@@ -382,9 +382,9 @@
   mode: single
   max_exceeded: silent
   trigger:
-    # 每分钟检查一次：跨过阈值的那一分钟就播（准点），靠「最短间隔」防重复
+    # 每 3 分钟检查一次（0/3/6… 分）：跨过阈值后最多迟 2 分钟播，靠「最短间隔」防重复
     - trigger: time_pattern
-      minutes: '*'
+      minutes: '/3'
   conditions:
     - condition: template
       value_template: >-
