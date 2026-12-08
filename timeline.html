@@ -1312,11 +1312,14 @@ function dashSpecs(out) {
     const pts = evs.filter(e => e.kind === kind && +e.value)
       .map(e => ({ t: parse(e.start), v: +e.value }))
       .sort((a, b) => a.t - b.t);
-    const arr = [];
+    // 同一天多条只留最晚的一条
+    const byDay = new Map();
     pts.forEach(p => {
-      if (arr.length && p.t - arr[arr.length - 1].t < 21600000) { arr[arr.length - 1] = p; return; }
-      arr.push(p);
+      const k = p.t.getFullYear() + '-' + (p.t.getMonth() + 1) + '-' + p.t.getDate();
+      const prev = byDay.get(k);
+      if (!prev || p.t >= prev.t) byDay.set(k, p);   // pts 已按时间升序，同日覆盖即为最晚
     });
+    const arr = [...byDay.values()].sort((a, b) => a.t - b.t);
     const last = arr.slice(-14);
     return {
       labels: last.map(p => (p.t.getMonth() + 1) + '/' + p.t.getDate()),
