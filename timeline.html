@@ -445,12 +445,33 @@
   body.night .drow .draw.open { color: #b1c1b7; }
   body.night .drow .draw.sole { color: #a8b8af; }
   body.night #detailBtn { background: #141a17; border-color: #232d28; color: #c8d5cd; }
+  body.night #cmdBtn { background: #141a17; border-color: #232d28; color: #c8d5cd; }
   body.night .segmini { border-color: #232d28; }
   body.night .segmini button { background: #141a17; color: #a6b6ad; }
   body.night .segmini button + button { border-left-color: #232d28; }
   body.night .segmini button.on { background: #1b2a22; color: #9fd8b6; }
   body.night .pop .pophint { color: #74817a; }
   body.night .pop h4.mt { border-top-color: rgba(150, 200, 172, .16); }
+  /* ---------- 小爱指令面板 ---------- */
+  .cmd-panel { width: min(720px, 100%); }
+  .cmd-body { overflow: auto; -webkit-overflow-scrolling: touch; padding: 2px 16px 14px; }
+  .cmd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; align-items: start; }
+  .cgroup { padding: 11px 0 3px; }
+  .cgroup h5 { margin: 0 0 3px; font-size: 11.5px; font-weight: 600; color: #26302b;
+               display: flex; align-items: center; gap: 6px; letter-spacing: .2px; }
+  .cgroup h5 i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  .crow { display: flex; align-items: baseline; gap: 10px; padding: 2.5px 0; font-size: 12.5px; }
+  .crow .cs { color: #3c4842; }
+  .crow .cr { margin-left: auto; font-size: 11px; color: #9aa69f; white-space: nowrap; }
+  body.night .cgroup h5 { color: #dbe6e0; }
+  body.night .crow .cs { color: #b8c6bd; }
+  body.night .crow .cr { color: #74817a; }
+  @media (max-width: 640px) {
+    .cmd-grid { grid-template-columns: 1fr; gap: 0; }
+    .cmd-body { padding: 0 12px 12px; }
+    .cgroup { padding: 9px 0 2px; }
+    .crow { font-size: 12px; }
+  }
   body.night .err { color: #d98b79; }
   body.night #tip { background: rgba(240, 246, 242, .93); color: #16211c; }
   body.night #tip .t2 { color: rgba(22, 33, 28, .72); }
@@ -498,6 +519,7 @@
     <span class="pill" id="zoompill" hidden></span>
     <span class="pill" id="openpill" hidden></span>
     <button class="btn" id="detailBtn" title="查看明细数据">明细</button>
+    <button class="btn" id="cmdBtn" title="小爱指令">指令</button>
     <button class="btn iconbtn" id="refresh" title="刷新" aria-label="刷新">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -584,6 +606,15 @@
       <button class="btn" id="dtlClose">关闭</button>
     </div>
     <div class="dtl-list" id="dtlList"></div>
+  </div>
+</div>
+<div class="dtl" id="cmd" hidden>
+  <div class="dtl-panel cmd-panel" role="dialog" aria-modal="true" aria-label="小爱喂养指令">
+    <div class="dtl-head">
+      <b>小爱指令</b><span>句首都带「悦悦 / 宝宝」；吸奶不用说名字</span>
+      <button class="btn" id="cmdClose">关闭</button>
+    </div>
+    <div class="cmd-body"><div class="cmd-grid" id="cmdGrid"></div></div>
   </div>
 </div>
 <footer>数据来自飞书 Base · 默认 30 秒自动刷新（齿轮里可改） · 双指缩放 / 拖动平移 / 双击复位</footer>
@@ -1975,6 +2006,86 @@ document.getElementById('dtlClose').addEventListener('click', () => { dtl.hidden
 dtl.addEventListener('click', e => { if (e.target === dtl) dtl.hidden = true; });
 dtlList.addEventListener('click', e => { const r = e.target.closest('.draw'); if (r) r.classList.toggle('open'); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !dtl.hidden) dtl.hidden = true; });
+
+// ---------- 小爱指令面板（只列指令，按类分组） ----------
+const CMDS = [
+  { t: '喂奶 · 瓶喂', c: '#fbe5b6', rows: [
+    ['宝宝喂奶150毫升', '瓶喂 150ml'],
+    ['宝宝喝奶90毫升', '瓶喂 90ml'],
+    ['宝宝吃了一百五', '瓶喂 150ml'],
+    ['宝宝喂了120毫升奶粉', '瓶喂 120ml']
+  ] },
+  { t: '喂奶 · 亲喂', c: '#f2c98a', rows: [
+    ['宝宝亲喂15分钟，右侧', '亲喂 右 15分钟'],
+    ['宝宝喂了二十分钟，左边', '亲喂 左 20分钟'],
+    ['宝宝喂了十分钟，换右边', '亲喂 右 10分钟'],
+    ['宝宝喂了15分钟，双侧', '亲喂 双侧 15分钟']
+  ] },
+  { t: '辅食 & 喝水', c: '#cbb26b', rows: [
+    ['宝宝吃了米粉', '辅食 米粉'],
+    ['宝宝辅食吃了半碗粥', '辅食 粥'],
+    ['宝宝喝水50毫升', '喝水 50ml'],
+    ['宝宝喝了几口水', '喝水']
+  ] },
+  { t: '吐奶', c: '#d98b79', rows: [
+    ['宝宝吐奶了', '吐奶'],
+    ['宝宝溢奶了', '吐奶'],
+    ['宝宝喷奶了', '吐奶']
+  ] },
+  { t: '排泄', c: '#6b4220', rows: [
+    ['宝宝尿了', '尿尿'],
+    ['宝宝换尿布了', '尿尿'],
+    ['宝宝拉臭臭了', '便便'],
+    ['宝宝拉稀了', '便便']
+  ] },
+  { t: '睡眠', c: '#a6d8bd', rows: [
+    ['宝宝睡了', '入睡，结束时间留空'],
+    ['宝宝醒了', '补结束时间 + 时长'],
+    ['宝宝午睡了40分钟', '40分钟'],
+    ['宝宝睡了1小时20分钟', '80分钟']
+  ] },
+  { t: '生长', c: '#6f95bd', rows: [
+    ['宝宝体温36度8', '36.8℃'],
+    ['宝宝体重3.38公斤', '3.38kg'],
+    ['宝宝体重12斤', '6.0kg'],
+    ['宝宝身高60厘米', '60cm']
+  ] },
+  { t: '吸奶（妈妈）', c: '#8f63cf', rows: [
+    ['妈妈泵奶了，120毫升', '120ml'],
+    ['我吸了一百毫升，右边', '100ml 右'],
+    ['妈妈泵了一百二，两边，十五分钟', '120ml 双侧 15分钟']
+  ] },
+  { t: '补记时间', c: '#9aa69f', rows: [
+    ['下午3点喂奶150毫升', '15:00 150ml'],
+    ['昨天晚上9点拉了臭臭', '昨天 21:00 便便'],
+    ['二十分钟前喂了60毫升', '20 分钟前 60ml'],
+    ['半小时前泵了90毫升', '30 分钟前 90ml']
+  ] },
+  { t: '问她', c: '#2c6b47', rows: [
+    ['今天喂了几次', '次数 + 总量 + 最近一次'],
+    ['上次喂奶是什么时候', '时间 + 距今'],
+    ['多久没喂奶了', '距上次的小时分钟'],
+    ['最新体重 / 上次体温', '最近一次数值'],
+    ['今天睡了几次 / 今天尿了几次', '次数 + 总时长'],
+    ['今天总共吸了多少奶', '次数 + 总量']
+  ] }
+];
+const cmdEl = document.getElementById('cmd');
+const cmdGrid = document.getElementById('cmdGrid');
+let cmdBuilt = false;
+function buildCmds() {
+  if (cmdBuilt) return;
+  cmdBuilt = true;
+  cmdGrid.innerHTML = CMDS.map(g =>
+    '<div class="cgroup"><h5><i style="background:' + g.c + '"></i>' + g.t + '</h5>'
+    + g.rows.map(r => '<div class="crow"><span class="cs">' + r[0] + '</span>'
+        + '<span class="cr">' + r[1] + '</span></div>').join('')
+    + '</div>').join('');
+}
+document.getElementById('cmdBtn').addEventListener('click', () => { buildCmds(); cmdEl.hidden = false; });
+document.getElementById('cmdClose').addEventListener('click', () => { cmdEl.hidden = true; });
+cmdEl.addEventListener('click', e => { if (e.target === cmdEl) cmdEl.hidden = true; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !cmdEl.hidden) cmdEl.hidden = true; });
 
 // ---------- 手机端下拉刷新 ----------
 const ptrEl = document.getElementById('ptr');
