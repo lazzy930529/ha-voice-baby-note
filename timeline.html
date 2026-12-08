@@ -102,6 +102,9 @@
     width: 46px; padding: 4px 6px; border: 1px solid #dde4df; border-radius: 7px;
     font-size: 12.5px; font-family: inherit; text-align: center; color: #26302b;
   }
+  .pop input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+  .pop input[type=number]::-webkit-outer-spin-button,
+  .pop input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
   .pop .samp { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
   .pop .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
   .pop h4.mt { margin-top: 14px; padding-top: 11px; border-top: 1px dashed rgba(60, 110, 85, .16); }
@@ -476,7 +479,7 @@
         <path d="M20.89 15a10 10 0 0 1-14.5 5.2L1 14"/>
       </svg>
     </button>
-    <button class="btn iconbtn" id="cfg" title="预警设置" aria-label="预警设置">
+    <button class="btn iconbtn" id="cfg" title="提醒设置" aria-label="提醒设置">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="3"/>
@@ -484,23 +487,7 @@
       </svg>
     </button>
     <div class="pop" id="pop" hidden>
-      <h4>喂奶间隔预警</h4>
-      <label>
-        <span class="samp" style="background:#c9721c"></span>
-        超过 <input id="warnh" type="number" min="0.5" max="24" step="0.5"> 小时变橙
-      </label>
-      <label>
-        <span class="samp" style="background:#c0392b"></span>
-        超过 <input id="alerth" type="number" min="1" max="36" step="0.5"> 小时变红
-      </label>
-      <h4 class="mt">夜间模式</h4>
-      <div class="segmini" id="nightseg">
-        <button type="button" data-night="auto">自动</button>
-        <button type="button" data-night="on">夜间</button>
-        <button type="button" data-night="off">白天</button>
-      </div>
-      <p class="pophint">自动：21:00–08:00 转深色</p>
-      <h4 class="mt">小爱喂奶提醒</h4>
+      <h4>喂奶提醒</h4>
       <div class="segmini" id="remseg">
         <button type="button" data-rem="on">开</button>
         <button type="button" data-rem="off">关</button>
@@ -514,7 +501,14 @@
       <label>
         两次提醒至少隔 <input id="remcd" type="number" min="10" max="240" step="10"> 分钟
       </label>
-      <p class="pophint" id="remhint">保存后小爱按这个设置播报；夜里不响</p>
+      <p class="pophint" id="remhint">到点卡片变橙、小爱播报；再超 1 小时变红</p>
+      <h4 class="mt">夜间模式</h4>
+      <div class="segmini" id="nightseg">
+        <button type="button" data-night="auto">自动</button>
+        <button type="button" data-night="on">夜间</button>
+        <button type="button" data-night="off">白天</button>
+      </div>
+      <p class="pophint">自动：21:00–08:00 转深色</p>
       <h4 class="mt">自动刷新</h4>
       <label>
         每 <input id="autosec" type="number" min="10" max="600" step="10"> 秒刷新一次
@@ -693,19 +687,13 @@ function layout() {
 
 let lastFeedAt = null;      // 最近一次喂奶时刻，供倒计时刷新用
 let lastPumpAt = null;      // 最近一次吸奶时刻
-const DEF_WARN = 2, DEF_ALERT = 3;   // 预警默认：2 小时变橙、3 小时变红
+let REM_MIN = 180;          // 喂奶提醒阈值（分钟）：页面配色和小爱播报共用同一个值
+const DEF_REM_MIN = 180;
+const DEF_REM = { enabled: true, minutes: 180, start: '08:00', end: '20:00', cooldown: 60 };
 
 function getCfg() {
-  try {
-    const j = JSON.parse(localStorage.getItem('feedAlert') || '{}');
-    const w = +j.warn, a = +j.alert;
-    return { warn: w > 0 ? w : DEF_WARN, alert: a > 0 ? a : DEF_ALERT };
-  } catch (e) {
-    return { warn: DEF_WARN, alert: DEF_ALERT };
-  }
-}
-function setCfg(w, a) {
-  try { localStorage.setItem('feedAlert', JSON.stringify({ warn: w, alert: a })); } catch (e) {}
+  const w = REM_MIN / 60;
+  return { warn: w, alert: w + 1 };   // 到阈值变橙，再超 1 小时变红
 }
 function stateOf(hours) {
   const c = getCfg();
@@ -1935,28 +1923,30 @@ window.addEventListener('resize', () => {
 
 document.querySelectorAll('#days button').forEach(b => b.classList.toggle('on', +b.dataset.days === days));
 buildLegend();
-// ---- 预警阈值设置 ----
+// ---- 喂奶提醒设置（页面配色 + 小爱播报共用一套参数，存桥上并同步 HA） ----
 const cfgBtn = document.getElementById('cfg');
 const pop = document.getElementById('pop');
-const warnIn = document.getElementById('warnh');
-const alertIn = document.getElementById('alerth');
 const autoIn = document.getElementById('autosec');
-// 小爱喂奶提醒（存在桥上，同步到 HA 辅助实体）
 const remSeg = document.getElementById('remseg');
 const remMin = document.getElementById('remmin');
 const remStart = document.getElementById('remstart');
 const remEnd = document.getElementById('remend');
 const remCd = document.getElementById('remcd');
 const remHint = document.getElementById('remhint');
-let remCfg = { enabled: true, minutes: 180, start: '08:00', end: '20:00', cooldown: 60 };
+let remCfg = Object.assign({}, DEF_REM);
 function paintRem() {
   [...remSeg.children].forEach(b => b.classList.toggle('on', b.dataset.rem === (remCfg.enabled ? 'on' : 'off')));
   remMin.value = remCfg.minutes; remStart.value = remCfg.start; remEnd.value = remCfg.end; remCd.value = remCfg.cooldown;
 }
+function applyRem(j) {
+  remCfg = Object.assign(remCfg, j || {});
+  REM_MIN = remCfg.minutes > 0 ? remCfg.minutes : DEF_REM_MIN;
+  paintRem(); paintAgo();
+}
 function getRemind() {
   fetch('/settings/reminder', { cache: 'no-store' })
     .then(r => r.json())
-    .then(j => { if (j && j.remind) { remCfg = Object.assign(remCfg, j.remind); paintRem(); remHint.textContent = '保存后小爱按这个设置播报；夜里不响'; } })
+    .then(j => { if (j && j.remind) { applyRem(j.remind); remHint.textContent = '到点卡片变橙、小爱播报；再超 1 小时变红'; } })
     .catch(() => { remHint.textContent = '读取失败，仍可保存（会写入本机配置）'; });
 }
 remSeg.addEventListener('click', e => {
@@ -1965,7 +1955,7 @@ remSeg.addEventListener('click', e => {
 });
 function showPop(open) {
   if (open) {
-    const c = getCfg(); warnIn.value = c.warn; alertIn.value = c.alert; autoIn.value = getAutoSec();
+    autoIn.value = getAutoSec();
     paintRem(); getRemind();
   }
   pop.hidden = !open;
@@ -1973,31 +1963,30 @@ function showPop(open) {
 cfgBtn.addEventListener('click', e => { e.stopPropagation(); showPop(pop.hidden); });
 pop.addEventListener('click', e => e.stopPropagation());
 document.addEventListener('click', () => { if (!pop.hidden) showPop(false); });
-document.getElementById('cfgsave').addEventListener('click', () => {
-  let w = parseFloat(warnIn.value); if (!(w > 0)) w = DEF_WARN;
-  let a = parseFloat(alertIn.value); if (!(a > 0)) a = DEF_ALERT;
-  w = Math.min(24, Math.max(0.5, w));
-  a = Math.min(36, Math.max(w + 0.5, a));
-  setCfg(w, a);
-  let s = parseInt(autoIn.value, 10); if (!(s >= 10)) s = DEF_AUTO;
-  s = Math.min(600, Math.max(10, s));
-  setAutoSec(s); startAuto();
-  // 小爱提醒：先本地校验，再交给桥写配置并推给 HA
-  let rm = parseInt(remMin.value, 10); if (!(rm >= 30)) rm = 180; rm = Math.min(720, Math.max(30, rm));
-  let rc = parseInt(remCd.value, 10); if (!(rc >= 10)) rc = 60; rc = Math.min(240, Math.max(10, rc));
-  const rs = remStart.value || '08:00', re = remEnd.value || '20:00';
-  remCfg = { enabled: remCfg.enabled, minutes: rm, start: rs, end: re, cooldown: rc };
-  paintRem();
+function saveRemind(cfg, after) {
+  remCfg = Object.assign({}, cfg);
+  REM_MIN = remCfg.minutes;
+  paintRem(); paintAgo();
   fetch('/settings/reminder', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(remCfg)
   }).then(r => r.json()).then(j => {
-    if (j && j.ok) { remCfg = Object.assign(remCfg, j.remind || {}); paintRem(); }
-  }).catch(() => {});
-  showPop(false); paintAgo();
+    if (j && j.ok) { applyRem(j.remind); }
+    if (after) after();
+  }).catch(() => { if (after) after(); });
+}
+document.getElementById('cfgsave').addEventListener('click', () => {
+  let s = parseInt(autoIn.value, 10); if (!(s >= 10)) s = DEF_AUTO;
+  s = Math.min(600, Math.max(10, s));
+  setAutoSec(s); startAuto();
+  let rm = parseInt(remMin.value, 10); if (!(rm >= 30)) rm = DEF_REM_MIN; rm = Math.min(720, Math.max(30, rm));
+  let rc = parseInt(remCd.value, 10); if (!(rc >= 10)) rc = DEF_REM.cooldown; rc = Math.min(240, Math.max(10, rc));
+  const rs = remStart.value || DEF_REM.start, re = remEnd.value || DEF_REM.end;
+  saveRemind({ enabled: remCfg.enabled, minutes: rm, start: rs, end: re, cooldown: rc }, () => showPop(false));
 });
 document.getElementById('cfgreset').addEventListener('click', () => {
-  setCfg(DEF_WARN, DEF_ALERT); setAutoSec(DEF_AUTO); startAuto(); showPop(false); paintAgo();
+  setAutoSec(DEF_AUTO); startAuto();
+  saveRemind(Object.assign({}, DEF_REM), () => showPop(false));
 });
 
 // ---------- 夜间模式（自动 21:00–08:00 / 手动） ----------
@@ -2085,6 +2074,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 initDashGrid();
+getRemind();        // 先取提醒阈值，卡片配色跟它走
 load(false);
 </script>
 
