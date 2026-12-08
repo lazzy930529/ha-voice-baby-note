@@ -1,0 +1,138 @@
+{
+  "manifest_version": "v1",
+  "format": "ndjson",
+  "base_token": "OeACbDTlfaidDlsgV6Ncwxw4n1g",
+  "table_id": "tblXV8MytdCwpGpz",
+  "rev": 351,
+  "timezone": "Asia/Shanghai",
+  "query_context": {
+    "field_scope": "all_fields",
+    "record_scope": "filtered_records"
+  },
+  "requested_limit": 10000,
+  "records_count": 0,
+  "page_count": 1,
+  "has_more": false,
+  "record_file": "/Users/lwpc/ha-voice-baby-note/tblXV8MytdCwpGpz_20261208_222053_513.ndjson",
+  "record_file_size_bytes": 0,
+  "manifest_file": "/Users/lwpc/ha-voice-baby-note/tblXV8MytdCwpGpz_20261208_222053_513.manifest.json",
+  "columns": {
+    "record_id": {
+      "physical_type": "string",
+      "stats": {
+        "max_length": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "侧别": {
+      "field_id": "fld0WPtNOb",
+      "field_type": "select",
+      "physical_type": "array<string>",
+      "stats": {
+        "empty_count": 0,
+        "max_length": 0,
+        "avg_length": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "原话": {
+      "field_id": "fld47Cpawe",
+      "field_type": "text",
+      "physical_type": "string|null",
+      "stats": {
+        "null_count": 0,
+        "max_length": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "奶种": {
+      "field_id": "fldYzh0Hwf",
+      "field_type": "select",
+      "physical_type": "array<string>",
+      "stats": {
+        "empty_count": 0,
+        "max_length": 0,
+        "avg_length": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "奶量(ml)": {
+      "field_id": "fldGfXio1q",
+      "field_type": "number",
+      "physical_type": "number|null",
+      "stats": {
+        "null_count": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "时长(分钟)": {
+      "field_id": "fld6yr7k1r",
+      "field_type": "number",
+      "physical_type": "number|null",
+      "stats": {
+        "null_count": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "来源": {
+      "field_id": "fldYR1vCJP",
+      "field_type": "select",
+      "physical_type": "array<string>",
+      "stats": {
+        "empty_count": 0,
+        "max_length": 0,
+        "avg_length": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "水量(ml)": {
+      "field_id": "fldVR3cC66",
+      "field_type": "number",
+      "physical_type": "number|null",
+      "stats": {
+        "null_count": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "类型": {
+      "field_id": "fldE7QAt68",
+      "field_type": "select",
+      "physical_type": "array<string>",
+      "stats": {
+        "empty_count": 0,
+        "max_length": 0,
+        "avg_length": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "记录日期": {
+      "field_id": "fld3rFbsN0",
+      "field_type": "formula",
+      "physical_type": "string|null",
+      "stats": {
+        "null_count": 0,
+        "max_length": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "记录时间": {
+      "field_id": "fldlcJH7sV",
+      "field_type": "datetime",
+      "physical_type": "string|null",
+      "stats": {
+        "null_count": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "近7天": {
+      "field_id": "fldaTCAJih",
+      "field_type": "formula",
+      "physical_type": "string|null",
+      "stats": {
+        "null_count": 0,
+        "max_length": 0
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    }
+  }
+}

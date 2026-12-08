@@ -63,13 +63,18 @@ LOCAL_HOSTS = {'127.0.0.1', '::1', 'localhost'}
 
 # 分表：类型 → 表名；表名 → table_id
 TABLE_IDS = CFG.get('tables') or {'喂养': TABLE_ID}
-KIND_TABLE = {'喂奶': '喂养', '吐奶': '喂养', '辅食': '喂养', '喝水': '喂养', '其他': '喂养', '吸奶': '吸奶', '泵奶': '吸奶',
+KIND_TABLE = {'喂奶': '喂奶', '吐奶': '吐奶', '辅食': '辅食&喝水', '喝水': '辅食&喝水', '其他': '辅食&喝水',
+              '吸奶': '吸奶', '泵奶': '吸奶',
               '尿尿': '排泄', '便便': '排泄',
               '睡眠': '睡眠', '醒来': '睡眠',
               '体温': '生长', '体重': '生长', '身高': '生长'}
+# 表名即类型：这些表没有「类型」字段，读出来按表名补
+TABLE_KIND = {'喂奶': '喂奶', '吐奶': '吐奶', '吸奶': '吸奶', '泵奶': '吸奶'}
 # 每张表实际有哪些可写字段（写之前必须过滤，否则跨表字段会报错）
 TABLE_FIELDS = {
-    '喂养': ['记录时间', '类型', '奶种', '奶量(ml)', '时长(分钟)', '侧别', '水量(ml)', '原话', '来源'],
+    '喂奶': ['记录时间', '喂养方式', '奶种', '奶量(ml)', '时长(分钟)', '侧别', '原话', '来源'],
+    '辅食&喝水': ['记录时间', '类型', '食物', '水量(ml)', '原话', '来源'],
+    '吐奶': ['记录时间', '原话', '来源'],
     '排泄': ['记录时间', '类型', '原话', '来源'],
     '睡眠': ['记录时间', '类型', '结束时间', '原话', '来源'],
     '生长': ['记录时间', '类型', '体温(℃)', '体重(kg)', '身高(cm)', '原话', '来源'],
@@ -203,8 +208,13 @@ def to_ms(v):
     return int(d.timestamp() * 1000) if d else None
 
 
-FIELDS = ['记录时间', '结束时间', '类型', '奶种', '奶量(ml)', '毫升(ml)', '时长(分钟)', '侧别', '水量(ml)',
-          '体温(℃)', '体重(kg)', '身高(cm)', '原话']
+FIELDS = ['记录时间', '结束时间', '类型', '喂养方式', '奶种', '奶量(ml)', '毫升(ml)', '时长(分钟)', '侧别',
+          '水量(ml)', '食物', '体温(℃)', '体重(kg)', '身高(cm)', '原话']
+
+
+def eff_kind(item):
+    """记录的实际类型：有「类型」字段就用它，否则按所在表名补（喂奶/吐奶/吸奶表）。"""
+    return item.get('类型') or TABLE_KIND.get(item.get('表'))
 
 
 def _infer_feed_kind(x):
@@ -250,8 +260,10 @@ def _read_table(name, tid):
                 except Exception:
                     v = None
             item[k] = v
-        if name == '喂养' and not item.get('类型'):
-            item['类型'] = _infer_feed_kind(item)
+        if not item.get('类型') and name in TABLE_KIND:
+            item['类型'] = TABLE_KIND[name]
+        elif name == '辅食&喝水' and not item.get('类型'):
+            item['类型'] = '其他'
         out.append(item)
     return out
 
@@ -317,7 +329,7 @@ def rows(force=False, network=False):
 
 
 def key(item):
-    return (item.get('类型'), to_dt(item.get('记录时间')) and
+    return (eff_kind(item), to_dt(item.get('记录时间')) and
             to_dt(item['记录时间']).strftime('%Y-%m-%d %H:%M'),
             item.get('奶量(ml)') or 0, item.get('毫升(ml)') or 0, item.get('体温(℃)') or 0,
             item.get('体重(kg)') or 0, item.get('身高(cm)') or 0,
@@ -404,6 +416,19 @@ def infer_side(raw):
 MILK_FORMULA = re.compile(r'奶粉|配方奶|配方奶粉|配方')
 
 
+FOOD_WORDS = ('米糊', '米粉', '果泥', '苹果', '香蕉', '南瓜', '胡萝卜', '粥', '面条', '蛋黄', '土豆',
+              '西兰花', '牛油果', '梨', '桃', '蓝莓', '酸奶', '饼干', '馒头', '饺子', '肉泥', '鱼')
+
+
+def infer_food(raw):
+    """从原话里挑第一个提到的食物名，挑不到就留空（细节还在原话里）。"""
+    t = str(raw or '')
+    for w in FOOD_WORDS:
+        if w in t:
+            return w
+    return ''
+
+
 def infer_milk(raw):
     """配方奶关键词命中记配方奶，其余默认母乳"""
     return '配方奶' if MILK_FORMULA.search(str(raw or '')) else '母乳'
@@ -416,7 +441,7 @@ def create(payload):
     if kind == '醒来':
         return close_sleep(payload)
     when = payload.get('time')
-    tname = KIND_TABLE.get(kind, '喂养')
+    tname = KIND_TABLE.get(kind, '辅食&喝水')
     tid = TABLE_IDS.get(tname)
     if not tid:
         return {'ok': False, 'error': f'没有「{tname}」这张表'}
@@ -449,6 +474,15 @@ def create(payload):
         f['侧别'] = side
     if kind == '喂奶':
         f['奶种'] = payload.get('milk') or infer_milk(payload.get('raw'))   # 默认母乳
+        # 亲喂 / 瓶喂：有毫升数就是瓶喂，只有时长或侧别就是亲喂
+        if f.get('奶量(ml)'):
+            f['喂养方式'] = '瓶喂'
+        elif f.get('时长(分钟)') or f.get('侧别'):
+            f['喂养方式'] = '亲喂'
+    if kind in ('辅食', '其他'):
+        food = infer_food(payload.get('raw'))
+        if food:
+            f['食物'] = food
 
     allowed = set(TABLE_FIELDS.get(tname, []))
     f = {k: v for k, v in f.items() if k in allowed and v not in (None, '', [])}
@@ -469,7 +503,7 @@ def create(payload):
         for it in _table_rows(tname):
             if (it.get('原话') or '').strip() != raw_txt:
                 continue
-            if (it.get('类型') or None) != (kind if tname != '吸奶' else None):
+            if eff_kind(it) != kind:
                 continue
             prev = to_dt(it.get('记录时间'))
             if not prev or abs((when_dt - prev).total_seconds()) > 300:
@@ -518,9 +552,7 @@ def build_timeline(days=30):
     for table in TABLE_IDS:
         for x in _table_rows(table):
             t = to_dt(x.get('记录时间'))
-            kind = x.get('类型')
-            if not kind and x.get('表') in ('吸奶', '泵奶'):
-                kind = '吸奶'          # 吸奶表没有「类型」字段，按表名补齐（兼容旧表名「泵奶」）
+            kind = eff_kind(x)          # 喂奶/吐奶/吸奶表没有「类型」字段，按表名补齐
             if not t or not kind:
                 continue
             end = to_dt(x.get('结束时间')) if x.get('结束时间') else None
@@ -550,6 +582,8 @@ def build_timeline(days=30):
             if x.get('原话'):
                 item['raw'] = x['原话'][:120]
             if kind == '喂奶':
+                if x.get('喂养方式'):
+                    item['feed'] = x['喂养方式']
                 m = x.get('奶种') or '母乳'
                 if isinstance(m, list):
                     m = m[0] if m else '母乳'
@@ -567,7 +601,7 @@ def answer(text):
     if not _tcache:
         return '飞书数据还在同步，稍等一下再问一次。'
     now = dt.datetime.now()
-    feeds = [x for x in rs if x.get('类型') == '喂奶' and to_dt(x.get('记录时间'))]
+    feeds = [x for x in rs if eff_kind(x) == '喂奶' and to_dt(x.get('记录时间'))]
     feeds.sort(key=lambda x: to_dt(x['记录时间']))
     today = [x for x in feeds if to_dt(x['记录时间']).date() == now.date()]
     yest = [x for x in feeds if to_dt(x['记录时间']).date() == now.date() - dt.timedelta(days=1)]
@@ -749,7 +783,7 @@ def periodic():
         try:
             refresh_all()
             rs = rows()
-            feeds = [x for x in rs if x.get('类型') == '喂奶' and to_dt(x.get('记录时间'))]
+            feeds = [x for x in rs if eff_kind(x) == '喂奶' and to_dt(x.get('记录时间'))]
             if feeds:
                 last = max(feeds, key=lambda x: to_dt(x['记录时间']))
                 ha_webhook('baby_feishu_record',

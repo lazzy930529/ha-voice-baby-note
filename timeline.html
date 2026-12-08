@@ -1920,6 +1920,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&am
 function evDetail(e) {
   const p = [];
   if (e.kind === '喂奶') {
+    if (e.feed) p.push(e.feed);
     if (e.milk) p.push(e.milk);
     if (e.side) p.push(e.side);
     if (e.amt) p.push(Math.round(e.amt) + 'ml');

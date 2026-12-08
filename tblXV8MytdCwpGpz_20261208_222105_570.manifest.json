@@ -1,0 +1,154 @@
+{
+  "manifest_version": "v1",
+  "format": "ndjson",
+  "base_token": "OeACbDTlfaidDlsgV6Ncwxw4n1g",
+  "table_id": "tblXV8MytdCwpGpz",
+  "rev": 351,
+  "timezone": "Asia/Shanghai",
+  "query_context": {
+    "field_scope": "all_fields",
+    "record_scope": "all_records"
+  },
+  "requested_limit": 10000,
+  "records_count": 143,
+  "page_count": 1,
+  "has_more": false,
+  "record_file": "/Users/lwpc/ha-voice-baby-note/tblXV8MytdCwpGpz_20261208_222105_570.ndjson",
+  "record_file_size_bytes": 42357,
+  "manifest_file": "/Users/lwpc/ha-voice-baby-note/tblXV8MytdCwpGpz_20261208_222105_570.manifest.json",
+  "columns": {
+    "record_id": {
+      "physical_type": "string",
+      "stats": {
+        "max_length": 16
+      },
+      "example": "reczz28ehRbasZ6b"
+    },
+    "侧别": {
+      "field_id": "fld0WPtNOb",
+      "field_type": "select",
+      "physical_type": "array<string>",
+      "stats": {
+        "empty_count": 82,
+        "max_length": 1,
+        "avg_length": 0.42657342657342656
+      },
+      "example": [
+        "右侧"
+      ]
+    },
+    "原话": {
+      "field_id": "fld47Cpawe",
+      "field_type": "text",
+      "physical_type": "string|null",
+      "stats": {
+        "null_count": 7,
+        "max_length": 21
+      },
+      "example": "母乳"
+    },
+    "奶种": {
+      "field_id": "fldYzh0Hwf",
+      "field_type": "select",
+      "physical_type": "array<string>",
+      "stats": {
+        "empty_count": 8,
+        "max_length": 1,
+        "avg_length": 0.9440559440559441
+      },
+      "example": [
+        "母乳"
+      ]
+    },
+    "奶量(ml)": {
+      "field_id": "fldGfXio1q",
+      "field_type": "number",
+      "physical_type": "number|null",
+      "stats": {
+        "null_count": 71,
+        "min": 20,
+        "max": 70,
+        "avg": 58.81944444444444
+      },
+      "example": 60
+    },
+    "时长(分钟)": {
+      "field_id": "fld6yr7k1r",
+      "field_type": "number",
+      "physical_type": "number|null",
+      "stats": {
+        "null_count": 83,
+        "min": 10,
+        "max": 30,
+        "avg": 17.666666666666668
+      },
+      "example": 15
+    },
+    "来源": {
+      "field_id": "fldYR1vCJP",
+      "field_type": "select",
+      "physical_type": "array<string>",
+      "stats": {
+        "empty_count": 2,
+        "max_length": 1,
+        "avg_length": 0.986013986013986
+      },
+      "example": [
+        "小爱"
+      ]
+    },
+    "水量(ml)": {
+      "field_id": "fldVR3cC66",
+      "field_type": "number",
+      "physical_type": "number|null",
+      "stats": {
+        "null_count": 143
+      },
+      "hint": "All values are empty; type inference may be ambiguous. Avoid analyzing this column unless required."
+    },
+    "类型": {
+      "field_id": "fldE7QAt68",
+      "field_type": "select",
+      "physical_type": "array<string>",
+      "stats": {
+        "empty_count": 2,
+        "max_length": 1,
+        "avg_length": 0.986013986013986
+      },
+      "example": [
+        "喂奶"
+      ]
+    },
+    "记录日期": {
+      "field_id": "fld3rFbsN0",
+      "field_type": "formula",
+      "physical_type": "string|null",
+      "stats": {
+        "null_count": 0,
+        "max_length": 10
+      },
+      "example": "2026-11-27"
+    },
+    "记录时间": {
+      "field_id": "fldlcJH7sV",
+      "field_type": "datetime",
+      "physical_type": "string|null",
+      "stats": {
+        "null_count": 0,
+        "min": "2026-11-27T09:20:00.000+08:00",
+        "max": "2026-12-08T21:29:00.000+08:00"
+      },
+      "example": "2026-11-27T09:20:00.000+08:00"
+    },
+    "近7天": {
+      "field_id": "fldaTCAJih",
+      "field_type": "formula",
+      "physical_type": "string|null",
+      "stats": {
+        "null_count": 0,
+        "max_length": 1
+      },
+      "example": "否"
+    }
+  }
+}
