@@ -34,3 +34,7 @@ bridge_config.json
 .env
 .env.local
 ha-config/
+
+# 飞书 Base 导出临时文件
+tbl*_*.ndjson
+tbl*_*.manifest.json
