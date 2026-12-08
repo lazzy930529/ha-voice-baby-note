@@ -69,14 +69,14 @@ KIND_TABLE = {'喂奶': '喂奶', '吐奶': '吐奶', '辅食': '辅食&喝水',
               '睡眠': '睡眠', '醒来': '睡眠',
               '体温': '生长', '体重': '生长', '身高': '生长'}
 # 表名即类型：这些表没有「类型」字段，读出来按表名补
-TABLE_KIND = {'喂奶': '喂奶', '吐奶': '吐奶', '吸奶': '吸奶', '泵奶': '吸奶'}
+TABLE_KIND = {'喂奶': '喂奶', '吐奶': '吐奶', '吸奶': '吸奶', '泵奶': '吸奶', '睡眠': '睡眠'}
 # 每张表实际有哪些可写字段（写之前必须过滤，否则跨表字段会报错）
 TABLE_FIELDS = {
     '喂奶': ['记录时间', '喂养方式', '奶种', '奶量(ml)', '时长(分钟)', '侧别', '原话', '来源'],
     '辅食&喝水': ['记录时间', '类型', '食物', '水量(ml)', '原话', '来源'],
     '吐奶': ['记录时间', '原话', '来源'],
     '排泄': ['记录时间', '类型', '原话', '来源'],
-    '睡眠': ['记录时间', '类型', '结束时间', '原话', '来源'],
+    '睡眠': ['记录时间', '结束时间', '原话', '来源'],
     '生长': ['记录时间', '类型', '体温(℃)', '体重(kg)', '身高(cm)', '原话', '来源'],
     '吸奶': ['记录时间', '毫升(ml)', '侧别', '时长(分钟)', '原话', '来源'],
 }
@@ -434,6 +434,73 @@ def infer_milk(raw):
     return '配方奶' if MILK_FORMULA.search(str(raw or '')) else '母乳'
 
 
+CN_DIGIT = {'零': 0, '〇': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4,
+            '五': 5, '六': 6, '七': 7, '八': 8, '九': 9}
+# 体重用的小数解析：6.5 / 三点三五 / 三点三八（没单位时按公斤）
+W_NUM = r'([0-9]+(?:\.[0-9]+)?|[零〇一二两三四五六七八九十]+点[零〇一二两三四五六七八九]+|[零〇一二两三四五六七八九十百]+)'
+W_UNIT = re.compile(W_NUM + r'\s*(公斤|千克|kg|KG|斤|克)\s*(半)?')
+W_NAKED = re.compile(r'(?:体重|重量|多重|称重|称了|秤了)[是为有约]?\s*' + W_NUM + r'\s*(斤|公斤|千克|kg|KG)?')
+W_KG = {'公斤': 1.0, '千克': 1.0, 'kg': 1.0, 'KG': 1.0, '斤': 0.5, '克': 0.001}
+
+
+def _cn_to_float(tok):
+    """'三点三八' → 3.38；'3.5' / '三点五' / '十二' 都吃。"""
+    tok = str(tok or '').strip()
+    if not tok:
+        return 0.0
+    if '点' in tok:
+        ip, fp = tok.split('点', 1)
+        iv = _cn_to_float(ip) if ip else 0.0
+        fv, div = 0.0, 1.0
+        for ch in fp:
+            div *= 10
+            fv += ((int(ch) if ch.isdigit() else CN_DIGIT.get(ch, 0)) / div)
+        return iv + fv
+    if any(c.isdigit() for c in tok):
+        try:
+            return float(tok)
+        except ValueError:
+            return 0.0
+    # 中文整数（一/十/十二/一百五 这种）
+    ns, sec, num, unit, zeroed = 0, 0, -1, 1, False
+    for ch in tok:
+        if ch in ('零', '〇'):
+            zeroed, num = True, -1
+        elif ch in CN_DIGIT:
+            num = CN_DIGIT[ch]
+        elif ch == '十':
+            sec += (num if num >= 0 else 1) * 10
+            num, unit = -1, 10
+        elif ch == '百':
+            sec += (num if num >= 0 else 1) * 100
+            num, unit = -1, 100
+    base = ns + sec
+    if num == -1:
+        return float(base)
+    if zeroed:
+        return float(base + num)
+    if unit > 10 and sec > 0:
+        return float(base + num * (unit // 10))
+    return float(base + num)
+
+
+def parse_weight(raw):
+    """从原话里抠体重，返回公斤数；抠不到返回 0。小爱常把「三点三八」听成数字串，这里统一兜住。"""
+    t = str(raw or '')
+    m = W_UNIT.search(t)
+    if m:
+        v = _cn_to_float(m.group(1))
+        if m.group(3) == '半':
+            v += 0.5
+        kg = v * W_KG.get(m.group(2), 1.0)
+        return round(kg, 3) if 0.5 <= kg <= 30 else 0.0
+    m = W_NAKED.search(t)          # 「宝宝体重三点三八」没带单位，按公斤算
+    if m:
+        kg = _cn_to_float(m.group(1)) * W_KG.get(m.group(2) or '公斤', 1.0)
+        return round(kg, 3) if 0.5 <= kg <= 30 else 0.0
+    return 0.0
+
+
 def create(payload):
     kind = payload.get('kind')
     if kind == '泵奶':
@@ -463,6 +530,12 @@ def create(payload):
             f['体重(kg)'] = float(payload['value'])
         elif kind == '身高':
             f['身高(cm)'] = float(payload['value'])
+    if kind == '体重':
+        # 以原话为准再抠一遍：自动化那边把「三点三八」抠成 0 / 5 的坑在这里兜住
+        wt = parse_weight(payload.get('raw'))
+        if wt > 0 and wt != f.get('体重(kg)'):
+            print(f"体重按原话重算 {f.get('体重(kg)')} → {wt}「{payload.get('raw')}」", flush=True)
+            f['体重(kg)'] = wt
     if payload.get('minutes') and tname != '睡眠':   # 睡眠时长是飞书公式列，不写
         f['时长(分钟)'] = int(payload['minutes'])
     side = payload.get('side') or infer_side(payload.get('raw'))
@@ -479,6 +552,10 @@ def create(payload):
             f['喂养方式'] = '瓶喂'
         elif f.get('时长(分钟)') or f.get('侧别'):
             f['喂养方式'] = '亲喂'
+        # 脏数据：既没奶量也没时长/侧别（小爱只听到「宝宝喝奶」之类），不值得留一条空记录
+        if not (f.get('奶量(ml)') or f.get('时长(分钟)') or f.get('侧别')):
+            print(f"跳过喂奶脏数据 {when_norm}「{f.get('原话') or ''}」", flush=True)
+            return {'ok': True, 'skipped': True, 'reason': '喂奶既没有奶量也没有时长/侧别'}
     if kind in ('辅食', '其他'):
         food = infer_food(payload.get('raw'))
         if food:
