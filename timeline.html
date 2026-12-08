@@ -1076,6 +1076,7 @@ function buildLegend() {
 }
 
 const SIDE_COLORS = { '左侧': '#e8964a', '右侧': '#7c9fc4', '双侧': '#7fb194' };
+const MILK_COLORS = { '母乳': '#7fb194', '配方奶': '#e8964a' };
 
 function bucketDays(n) {
   const now = new Date();
@@ -1139,7 +1140,7 @@ const DASH_META = {
   sleep:  { title: '每日睡眠', span: 2, rows: 1 },
   pump:   { title: '每日吸奶量', span: 2, rows: 1 },
   poop:   { title: '每日排泄', span: 2, rows: 1 },
-  side:   { title: '喂奶侧别占比', span: 2, rows: 1 },
+  side:   { title: '母乳 / 配方奶占比', span: 2, rows: 1 },
   gap:    { title: '每日平均喂奶间隔', span: 2, rows: 1 },
   weight: { title: '体重', span: 2, rows: 1 },
   height: { title: '身高', span: 2, rows: 1 }
@@ -1242,9 +1243,14 @@ function dashSpecs(out) {
     ],
     note: '尿 ' + sum(out.map(x => x.pee)) + ' · 便 ' + sum(out.map(x => x.poo)) };
 
-  const cnt = { '左侧': 0, '右侧': 0, '双侧': 0 };
-  for (const e of evs) if (e.kind === '喂奶' && e.side) cnt[e.side] = (cnt[e.side] || 0) + 1;
-  S.side = { kind: 'donut', cnt: cnt, note: (cnt['左侧'] + cnt['右侧'] + cnt['双侧']) + ' 次' };
+  const milkCnt = { '母乳': 0, '配方奶': 0 };
+  for (const e of evs) {
+    if (e.kind !== '喂奶' || !e.milk) continue;
+    const k = e.milk.indexOf('配方') >= 0 ? '配方奶' : (e.milk.indexOf('母乳') >= 0 ? '母乳' : null);
+    if (k) milkCnt[k] += 1;
+  }
+  S.side = { kind: 'donut', cnt: milkCnt, colors: MILK_COLORS, empty: '窗口内没有奶种记录',
+    note: (milkCnt['母乳'] + milkCnt['配方奶']) + ' 次' };
 
   const cfg = getCfg();
   const gaps = out.map(x => (x.gapCnt ? x.gapSum / x.gapCnt : 0));
@@ -1406,15 +1412,16 @@ function renderChart(box, s) {
 
 function donutHTML(s) {
   const cnt = s.cnt;
+  const COLS = s.colors || SIDE_COLORS;
   const keys = Object.keys(cnt).filter(k => cnt[k] > 0);
   const total = keys.reduce((a, k) => a + cnt[k], 0);
-  if (!total) return '<div class="dempty">窗口内没有侧别记录</div>';
+  if (!total) return '<div class="dempty">' + (s.empty || '窗口内没有侧别记录') + '</div>';
   let acc = 0;
   const stops = keys.map(k => {
     const a = acc / total * 100; acc += cnt[k];
-    return SIDE_COLORS[k] + ' ' + a.toFixed(1) + '% ' + (acc / total * 100).toFixed(1) + '%';
+    return COLS[k] + ' ' + a.toFixed(1) + '% ' + (acc / total * 100).toFixed(1) + '%';
   }).join(', ');
-  const legend = keys.map(k => '<span><i style="background:' + SIDE_COLORS[k] + '"></i>'
+  const legend = keys.map(k => '<span><i style="background:' + COLS[k] + '"></i>'
     + k + ' ' + cnt[k] + ' 次 · ' + Math.round(cnt[k] / total * 100) + '%</span>').join('');
   return '<div class="donutwrap"><div class="donut" style="background:conic-gradient(' + stops
     + ')"></div><div class="dlegend">' + legend + '</div></div>';
