@@ -812,8 +812,14 @@ function renderToday() {
     </div>`;
 }
 
+function syncTouch() {   // 未放大：单指上下滑交给页面滚动；放大后：单指整块拖动图表
+  const ta = view.z > 1.001 ? 'none' : 'pan-y';
+  if (wrap.style.touchAction !== ta) { wrap.style.touchAction = ta; c.style.touchAction = ta; }
+}
 function draw() {
-  if (!payload) return;  const { W, H } = layout();
+  if (!payload) return;
+  syncTouch();
+  const { W, H } = layout();
   const L = 46, R = 14, T = 8, B = 26;
   const pw = W - L - R, ph = H - T - B;
   const n = payload.days;
