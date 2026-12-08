@@ -165,7 +165,7 @@
   .today.alert .feed .v, .today.alert .feed .v i { color: #c0392b; }
   .today.alert .feed .s { color: #ac8177; }
 
-  .wrap { position: relative; width: 100%; overflow: hidden; touch-action: none; }
+  .wrap { position: relative; width: 100%; overflow: hidden; touch-action: pan-y; }
   .dash { margin: 14px 0 2px; padding-top: 12px; border-top: 1px solid #eef1ef; }
   .dhead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
   .dt { font-size: 12px; font-weight: 600; color: #3c4842; }
@@ -258,7 +258,7 @@
   .dcard:hover .dhide { opacity: 1; }
   .dhide:hover { color: #b4513f; }
   body.dashDrag, body.dashDrag * { user-select: none; -webkit-user-select: none; }
-  canvas { display: block; width: 100%; border-radius: 10px; touch-action: none; }
+  canvas { display: block; width: 100%; border-radius: 10px; touch-action: pan-y; }
   #tip {
     position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0;
     transform: translate(-50%, -100%);
@@ -1344,7 +1344,7 @@ function renderChart(box, s) {
   const bottom = padT + ph;
 
   const parts = [];
-  parts.push('<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" style="touch-action:none">');
+  parts.push('<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" style="touch-action:pan-y">');
   for (let v = vmin; v <= vmax + 1e-9; v += step) {
     const y = Math.round(Y(v)) + .5;
     parts.push('<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y
@@ -1861,7 +1861,9 @@ const endPt = e => {
   }
 };
 wrap.addEventListener('pointerup', endPt);
-wrap.addEventListener('pointercancel', endPt);
+wrap.addEventListener('pointercancel', e => {   // 页面竖向滚动接管后取消手势，不弹详情
+  pts.delete(e.pointerId); drag = null; pinchDist = 0;
+});
 wrap.addEventListener('pointerleave', e => { if (!pts.size && e.pointerType === 'mouse') hideTip(); });
 
 wrap.addEventListener('wheel', e => {
