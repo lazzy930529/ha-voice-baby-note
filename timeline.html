@@ -187,6 +187,7 @@
   }
   .dcard {
     position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    container-type: inline-size;
     background: #fbfcfb; border: 1px solid #eef1ef; border-radius: 11px; padding: 6px 9px 4px;
     transition: border-color .15s, box-shadow .15s;
   }
@@ -200,6 +201,10 @@
     padding: 3px 2px 3px 0; touch-action: none; user-select: none; -webkit-user-select: none;
   }
   .grip:active { cursor: grabbing; }
+  .dgrid .grip, .dgrid .rsz { opacity: 0; pointer-events: none; transition: opacity .15s; }
+  .dgrid.dash-edit .grip, .dgrid.dash-edit .rsz { opacity: 1; pointer-events: auto; }
+  .dgrid.dash-edit .dcard { border-style: dashed; border-color: #cfe3d7; }
+  .dgrid.dash-edit .grip { color: #7fb194; }
   .dchart { position: relative; flex: 1; min-height: 0; }
   .dchart svg { display: block; }
   .dtip {
@@ -221,10 +226,15 @@
     border-right: 1.6px solid #c2cec7; border-bottom: 1.6px solid #c2cec7; border-radius: 1px;
   }
   .dempty { font-size: 10.5px; color: #a5afaa; text-align: center; padding: 34px 0; }
-  .donutwrap { flex: 1; display: flex; align-items: center; justify-content: center; gap: 18px; }
-  .donut { width: 82px; height: 82px; border-radius: 50%; position: relative; flex: none; }
+  .donutwrap {
+    position: absolute; inset: 0; display: grid;
+    grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 14px;
+  }
+  .donut { width: 82px; height: 82px; border-radius: 50%; position: relative; grid-column: 2; justify-self: center; }
   .donut::after { content: ''; position: absolute; inset: 21px; background: #fbfcfb; border-radius: 50%; }
-  .dlegend { display: flex; flex-direction: column; gap: 6px; font-size: 10.5px; color: #55625a; }
+  .dlegend { grid-column: 3; justify-self: start; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 10.5px; color: #55625a; }
+  .dlegend.ghost { grid-column: 1; justify-self: end; visibility: hidden; }
+  @container (max-width: 279px) { .dlegend.ghost { display: none; } }
   .dlegend i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; margin-right: 5px; }
   .dshow {
     display: flex; align-items: flex-start; gap: 8px; margin-top: 10px;
@@ -285,6 +295,7 @@
   @media (max-width: 699px) {
     .dgrid { --cols: 2; grid-auto-rows: 172px; }
     .dgrid .grip, .dgrid .rsz, .dgrid .dhide { display: none !important; }
+    #dedit { display: none !important; }
   }
   /* 平板横屏/矮屏（如 MatePad Air 12" 浏览器内 1120×660 左右）：整体收紧，把高度让给时间轴 */
   /* 平板竖屏（如 MatePad Air 12" 约 736×1050）：喂奶/吸奶两卡一行，今日数据横跨整行四项并排 */
@@ -533,6 +544,7 @@
     <div class="dhead">
       <span class="dt">数据看板</span>
       <span class="dsub" id="dsub">近 7 天</span>
+      <button class="wbtn" id="dedit" type="button">编辑布局</button>
       <a class="wbtn" href="https://feishu.doubao.com/base/OeACbDTlfaidDlsgV6Ncwxw4n1g" target="_blank" rel="noopener">飞书看板 ↗</a>
     </div>
     <div class="dgrid" id="dgrid"></div>
@@ -1209,6 +1221,11 @@ function fmtVal(v) {
   if (Math.abs(v - Math.round(v)) < 1e-6) return String(Math.round(v));
   return v.toFixed(1);
 }
+function labVal(v, s) {   // 图上直接标的数值：体重/身高保留两位，其余一位
+  if (Math.abs(v - Math.round(v)) < 1e-6) return String(Math.round(v));
+  if (s && (s.unit === 'kg' || s.unit === 'cm')) return String(+v.toFixed(2));
+  return v.toFixed(1);
+}
 
 /* --- 每张卡的图数据 --- */
 function dashSpecs(out) {
@@ -1299,7 +1316,9 @@ function renderChart(box, s) {
     return;
   }
   const th = dashTheme();
-  const padL = 30, padR = 16, padT = 10, padB = 15;
+  const night = document.body.classList.contains('night');
+  const lab = night ? '#b7c7be' : '#4f5d55';
+  const padL = 30, padR = 16, padT = 18, padB = 15;
   const pw = W - padL - padR, ph = H - padT - padB;
   const band = pw / n;
   const X = i => padL + band * (i + 0.5);
@@ -1335,6 +1354,11 @@ function renderChart(box, s) {
   }
 
   const bw = Math.max(2, Math.min(band * 0.58, 24));
+  const showVal = band >= 21;   // 天数太多时数值会互相压住，只剩悬停
+  const vt = (x, y, txt, size, fill, weight) => '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1)
+    + '" text-anchor="middle" font-size="' + (size || 8.6) + '"'
+    + (weight ? ' font-weight="' + weight + '"' : '')
+    + ' fill="' + (fill || lab) + '">' + txt + '</text>';
   if (s.kind === 'bar') {
     const se = s.series[0];
     se.values.forEach((v, i) => {
@@ -1343,6 +1367,7 @@ function renderChart(box, s) {
       parts.push('<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + (bottom - h).toFixed(1)
         + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2.5" fill="'
         + (s.color ? s.color(v, i) : se.color) + '"/>');
+      if (showVal) parts.push(vt(X(i), bottom - h - 4, labVal(v, s)));
     });
   } else if (s.kind === 'stack') {
     s.labels.forEach((_, i) => {
@@ -1360,8 +1385,12 @@ function renderChart(box, s) {
         parts.push('<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1)
           + '" height="' + (h + .4).toFixed(1) + '" fill="' + se.color + '"'
           + (first ? ' rx="2.5"' : '') + '/>');
+        if (showVal && h >= 13 && bw >= 20 && v < 100) {
+          parts.push(vt(X(i), y + h / 2 + 3, fmtVal(v), 8, '#4a3a26', 600));
+        }
         acc += h;
       });
+      if (showVal) parts.push(vt(X(i), bottom - hTot - 4, fmtVal(tot), 9, lab, 700));
     });
   } else if (s.kind === 'group') {
     const gb = Math.max(2, Math.min(band * 0.30, 11));
@@ -1373,6 +1402,7 @@ function renderChart(box, s) {
         const x = X(i) - gb - 0.8 + k * (gb + 1.6);
         parts.push('<rect x="' + x.toFixed(1) + '" y="' + (bottom - h).toFixed(1) + '" width="'
           + gb.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + se.color + '"/>');
+        if (showVal && gb >= 8) parts.push(vt(x + gb / 2, bottom - h - 3, fmtVal(v), 7.6));
       });
     });
   } else if (s.kind === 'line') {
@@ -1391,6 +1421,17 @@ function renderChart(box, s) {
       parts.push('<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3" fill="'
         + c + '" stroke="' + th.dot + '" stroke-width="1.4"/>');
     });
+    if (showVal) {
+      let lastTx = -999;
+      pts.forEach((p, i) => {
+        if (p[0] - lastTx < 26) return;
+        const txt = labVal(se.values[i], s);
+        let ty = p[1] - 7;
+        if (ty < padT - 6) ty = p[1] + 12;
+        parts.push(vt(p[0], ty, txt, 8.4));
+        lastTx = p[0];
+      });
+    }
   }
 
   const xs = Math.max(1, Math.ceil(n / 6));
@@ -1426,8 +1467,9 @@ function donutHTML(s) {
   }).join(', ');
   const legend = keys.map(k => '<span><i style="background:' + COLS[k] + '"></i>'
     + k + ' ' + cnt[k] + ' 次 · ' + Math.round(cnt[k] / total * 100) + '%</span>').join('');
-  return '<div class="donutwrap"><div class="donut" style="background:conic-gradient(' + stops
-    + ')"></div><div class="dlegend">' + legend + '</div></div>';
+  return '<div class="donutwrap"><div class="dlegend ghost" aria-hidden="true">' + legend + '</div>'
+    + '<div class="donut" style="background:conic-gradient(' + stops + ')"></div>'
+    + '<div class="dlegend">' + legend + '</div></div>';
 }
 
 function bindTip(box, s) {
@@ -1468,6 +1510,7 @@ function bindTip(box, s) {
 
 /* --- 渲染 --- */
 let dashSpecCache = null;
+let dashEditMode = false;
 function renderDash() {
   const sec = document.getElementById('dash');
   if (!payload || !payload.events || !payload.events.length) { sec.hidden = true; return; }
@@ -1490,7 +1533,11 @@ function renderDash() {
       + (narrow ? '' : '<span class="rsz" title="拖动改宽/高"></span>')
       + '</div>';
   }).join('') : '<div class="dempty" style="grid-column:1/-1;padding:40px 0">图表全部隐藏了，在下面「图表展示」里勾回来</div>';
-  document.getElementById('dsub').textContent = '近 ' + days + ' 天';
+  document.getElementById('dsub').textContent = (dashEditMode && !narrow)
+    ? '拖 ⠿ 换位 · 拖右下角改宽高' : '近 ' + days + ' 天';
+  const eb = document.getElementById('dedit');
+  if (eb) eb.textContent = dashEditMode ? '完成' : '编辑布局';
+  document.getElementById('dgrid').classList.toggle('dash-edit', dashEditMode && !narrow);
   sec.hidden = false;
   paintDash();
   drawChips();
@@ -1540,7 +1587,7 @@ function initDashGrid() {
   let dragId = null, rz = null;
 
   grid.addEventListener('pointerdown', e => {
-    if (dashCols() === 2) return;
+    if (dashCols() === 2 || !dashEditMode) return;
     const grip = e.target.closest('.grip');
     const handle = e.target.closest('.rsz');
     if (grip) {
@@ -1557,11 +1604,12 @@ function initDashGrid() {
       const gr = grid.getBoundingClientRect();
       const cols = dashCols();
       const colW = (gr.width - DASH_GAP * (cols - 1)) / cols;
+      const rowH = parseFloat(getComputedStyle(grid).gridAutoRows) || DASH_ROW;
       const it = dashLayout.find(x => x.id === card.dataset.id);
       const r0 = card.getBoundingClientRect();
       rz = {
         id: card.dataset.id, left: r0.left, top: r0.top,
-        stepX: colW + DASH_GAP, stepY: DASH_ROW + DASH_GAP,
+        stepX: colW + DASH_GAP, stepY: rowH + DASH_GAP,
         span: it ? it.span : 2, rows: it ? it.rows : 1
       };
       grid.classList.add('editing');
@@ -1620,6 +1668,14 @@ function initDashGrid() {
   document.getElementById('dchips').addEventListener('click', e => {
     const b = e.target.closest('[data-chip]');
     if (b) toggleHidden(b.getAttribute('data-chip'));
+  });
+
+  const editBtn = document.getElementById('dedit');
+  if (editBtn) editBtn.addEventListener('click', () => {
+    if (dashCols() === 2) return;   // 手机上不开放布局编辑
+    dashEditMode = !dashEditMode;
+    renderDash();
+    scheduleFit();
   });
 
   let rt = 0;
