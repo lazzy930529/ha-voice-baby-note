@@ -518,8 +518,8 @@
     </div>
     <span class="pill" id="zoompill" hidden></span>
     <span class="pill" id="openpill" hidden></span>
-    <button class="btn" id="detailBtn" title="查看明细数据">明细</button>
-    <button class="btn" id="cmdBtn" title="小爱指令">指令</button>
+    <button class="btn iconbtn" id="detailBtn" title="明细数据" aria-label="明细数据"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></button>
+    <button class="btn iconbtn" id="cmdBtn" title="小爱指令" aria-label="小爱指令"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg></button>
     <button class="btn iconbtn" id="refresh" title="刷新" aria-label="刷新">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -603,7 +603,7 @@
   <div class="dtl-panel" role="dialog" aria-modal="true" aria-label="明细数据">
     <div class="dtl-head">
       <b>明细数据</b><span id="dtlRange"></span>
-      <button class="btn" id="dtlClose">关闭</button>
+      <button class="btn iconbtn" id="dtlClose" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
     <div class="dtl-list" id="dtlList"></div>
   </div>
@@ -611,8 +611,8 @@
 <div class="dtl" id="cmd" hidden>
   <div class="dtl-panel cmd-panel" role="dialog" aria-modal="true" aria-label="小爱喂养指令">
     <div class="dtl-head">
-      <b>小爱指令</b><span>句首都带「悦悦 / 宝宝」；吸奶不用说名字</span>
-      <button class="btn" id="cmdClose">关闭</button>
+      <b>小爱指令</b>
+      <button class="btn iconbtn" id="cmdClose" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
     <div class="cmd-body"><div class="cmd-grid" id="cmdGrid"></div></div>
   </div>
