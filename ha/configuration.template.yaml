@@ -25,6 +25,16 @@ input_datetime:
     name: 宝宝指令上下文
     has_date: true
     has_time: true
+  feed_remind_start:
+    name: 喂奶提醒开始
+    has_date: false
+    has_time: true
+    initial: "08:00:00"
+  feed_remind_end:
+    name: 喂奶提醒结束
+    has_date: false
+    has_time: true
+    initial: "20:00:00"
 
 input_number:
   last_feed_amt:
@@ -55,6 +65,27 @@ input_number:
     step: 0.1
     unit_of_measurement: cm
     mode: box
+  feed_remind_minutes:
+    name: 喂奶提醒阈值
+    min: 30
+    max: 720
+    step: 10
+    unit_of_measurement: 分钟
+    mode: box
+    initial: 180
+  feed_remind_cooldown:
+    name: 喂奶提醒间隔
+    min: 10
+    max: 240
+    step: 10
+    unit_of_measurement: 分钟
+    mode: box
+    initial: 60
+
+input_boolean:
+  feed_remind_enabled:
+    name: 喂奶提醒开关
+    initial: true
 
 input_text:
   conv_buffer:

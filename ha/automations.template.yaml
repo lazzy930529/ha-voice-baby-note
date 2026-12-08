@@ -378,7 +378,7 @@
 
 - id: 'baby_feed_reminder'
   alias: 喂奶时间提醒
-  description: 距上次喂奶超 180 分钟、且在 07:00-22:00、距上次提醒超 40 分钟 → 音箱主动播报
+  description: 距上次喂奶超过页面设置的阈值、且在页面设置的时段内、距上次提醒超过设定的间隔 → 音箱主动播报
   mode: single
   max_exceeded: silent
   trigger:
@@ -390,11 +390,19 @@
       value_template: >-
         {% set l = state_attr('input_datetime.last_feed','timestamp') %}
         {% set r = state_attr('automation.wei_nai_shi_jian_ti_xing','last_triggered') %}
-        {% if l is none %}false
+        {% set mins = states('input_number.feed_remind_minutes') | float(180) %}
+        {% set cd = (states('input_number.feed_remind_cooldown') | float(60)) * 60 %}
+        {% set st = states('input_datetime.feed_remind_start') %}
+        {% set et = states('input_datetime.feed_remind_end') %}
+        {% set sm = (st.split(':')[0] | int(8)) * 60 + (st.split(':')[1] | int(0)) %}
+        {% set em = (et.split(':')[0] | int(20)) * 60 + (et.split(':')[1] | int(0)) %}
+        {% set nowm = now().hour * 60 + now().minute %}
+        {% set inwin = (nowm >= sm and nowm < em) if sm <= em else (nowm >= sm or nowm < em) %}
+        {% if l is none or not is_state('input_boolean.feed_remind_enabled','on') %}false
         {% else %}
-          {% set mins = (now().timestamp() - l) / 60 %}
-          {{ mins >= 180 and 8 <= now().hour < 20
-             and (r is none or (now() - r).total_seconds() >= 3600) }}
+          {% set gap = (now().timestamp() - l) / 60 %}
+          {{ gap >= mins and inwin
+             and (r is none or (now() - r).total_seconds() >= cd) }}
         {% endif %}
   actions:
     - variables:
@@ -419,6 +427,48 @@
       data:
         name: 喂奶提醒
         message: "{{ line }}"
+
+- id: 'baby_remind_set'
+  alias: 喂奶提醒设置
+  description: 页面「设置」保存后，把提醒开关/阈值/时段/间隔写进辅助实体
+  mode: single
+  max_exceeded: silent
+  trigger:
+    - trigger: webhook
+      webhook_id: baby_remind_set
+      allowed_methods:
+        - POST
+      local_only: true
+  action:
+    - variables:
+        en: "{{ trigger.json.enabled | default(true) }}"
+        mins: "{{ trigger.json.minutes | default(180) | int }}"
+        st: "{{ trigger.json.start | default('08:00:00') }}"
+        et: "{{ trigger.json.end | default('20:00:00') }}"
+        cd: "{{ trigger.json.cooldown | default(60) | int }}"
+    - action: input_boolean.turn_{{ 'on' if en else 'off' }}
+      target:
+        entity_id: input_boolean.feed_remind_enabled
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.feed_remind_minutes
+      data:
+        value: "{{ mins }}"
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.feed_remind_cooldown
+      data:
+        value: "{{ cd }}"
+    - action: input_datetime.set_datetime
+      target:
+        entity_id: input_datetime.feed_remind_start
+      data:
+        time: "{{ st }}"
+    - action: input_datetime.set_datetime
+      target:
+        entity_id: input_datetime.feed_remind_end
+      data:
+        time: "{{ et }}"
 
 - id: 'baby_feed_query'
   alias: 小爱查询回答

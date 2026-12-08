@@ -56,6 +56,9 @@ PORT = int(CFG.get('port', 8735))
 # 写接口密钥：配置了以后，非本机来源调 /record、/ask 必须带 X-Bridge-Key 头。
 # 只读的 timeline 页面不受影响，转发出去的链接也写不进数据。
 WRITE_KEY = (CFG.get('write_key') or '').strip()
+# 小爱喂奶提醒设置（页面可改，存在 bridge_config.json 的 remind 键里）
+REMIND_DEF = {'enabled': True, 'minutes': 180, 'start': '08:00', 'end': '20:00', 'cooldown': 60}
+REMIND = {**REMIND_DEF, **(CFG.get('remind') or {})}
 LOCAL_HOSTS = {'127.0.0.1', '::1', 'localhost'}
 
 # 分表：类型 → 表名；表名 → table_id
@@ -135,6 +138,55 @@ def ha_webhook(hook, payload):
         urllib.request.urlopen(req, timeout=5).read()   # HA 回 200 空体，不解析
     except Exception as e:
         print('HA webhook 失败', hook, e, flush=True)
+
+
+def _clamp(v, lo, hi, default):
+    try:
+        v = type(default)(v)
+    except Exception:
+        return default
+    return max(lo, min(hi, v))
+
+
+def _hhmm(v, default):
+    try:
+        h, m = str(v).split(':')[:2]
+        h, m = int(h), int(m)
+        if 0 <= h < 24 and 0 <= m < 60:
+            return f'{h:02d}:{m:02d}'
+    except Exception:
+        pass
+    return default
+
+
+def save_remind(body):
+    """保存小爱喂奶提醒设置：写 bridge_config.json，并推给 HA 的辅助实体。"""
+    cur = REMIND
+    enabled = body.get('enabled', cur['enabled'])
+    if isinstance(enabled, str):
+        enabled = enabled.lower() in ('1', 'true', 'on', 'yes')
+    update = {
+        'enabled': bool(enabled),
+        'minutes': _clamp(body.get('minutes', cur['minutes']), 30, 720, 180),
+        'start': _hhmm(body.get('start', cur['start']), '08:00'),
+        'end': _hhmm(body.get('end', cur['end']), '20:00'),
+        'cooldown': _clamp(body.get('cooldown', cur['cooldown']), 10, 240, 60),
+    }
+    REMIND.update(update)
+    try:
+        raw = json.loads(CFG_PATH.read_text(encoding='utf-8'))
+        raw['remind'] = REMIND
+        tmp = CFG_PATH.with_suffix(CFG_PATH.suffix + '.tmp')
+        tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding='utf-8')
+        tmp.replace(CFG_PATH)
+    except Exception as e:
+        print('保存提醒设置失败', e, flush=True)
+    ha_webhook('baby_remind_set', {
+        'enabled': update['enabled'], 'minutes': update['minutes'],
+        'start': update['start'] + ':00', 'end': update['end'] + ':00',
+        'cooldown': update['cooldown'],
+    })
+    return {'ok': True, 'remind': REMIND}
 
 
 def to_dt(v):
@@ -764,6 +816,9 @@ class H(BaseHTTPRequestHandler):
             n = (q.get('days') or ['30'])[0]
             self._send(build_timeline(n))
             return
+        if path.startswith('/settings/reminder'):
+            self._send({'ok': True, 'remind': REMIND, 'defaults': REMIND_DEF})
+            return
         if path.startswith('/health'):
             try:
                 rs = rows()
@@ -782,6 +837,19 @@ class H(BaseHTTPRequestHandler):
             self._send({'ok': False}, 404)
 
     def do_POST(self):
+        # 提醒设置来自局域网里的手机页面，单独放行；只改提醒参数，不碰数据表
+        if self.path.split('?')[0] == '/settings/reminder':
+            n = int(self.headers.get('Content-Length', 0))
+            try:
+                body = json.loads(self.rfile.read(n) or b'{}')
+            except Exception:
+                self._send({'ok': False, 'error': 'bad json'}, 400)
+                return
+            try:
+                self._send(save_remind(body))
+            except Exception as e:
+                self._send({'ok': False, 'error': str(e)[:200]}, 500)
+            return
         if not self._write_allowed():
             print(f'拒绝写入：来源 {self._client_ip()} {self.path}', flush=True)
             self._send({'ok': False, 'error': 'write forbidden'}, 403)

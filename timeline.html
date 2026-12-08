@@ -94,7 +94,7 @@
     position: absolute; right: 0; top: 40px; z-index: 6; width: 238px;
     background: #fff; border: 1px solid #e3e9e5; border-radius: 12px;
     box-shadow: 0 10px 26px rgba(20, 30, 25, .13); padding: 12px 13px;
-    font-size: 12.5px; color: #3c4842;
+    font-size: 12.5px; color: #3c4842; max-height: min(82vh, 640px); overflow-y: auto;
   }
   .pop h4 { margin: 0 0 10px; font-size: 12px; font-weight: 600; color: #26302b; }
   .pop label { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; color: #55625a; }
@@ -500,6 +500,21 @@
         <button type="button" data-night="off">白天</button>
       </div>
       <p class="pophint">自动：21:00–08:00 转深色</p>
+      <h4 class="mt">小爱喂奶提醒</h4>
+      <div class="segmini" id="remseg">
+        <button type="button" data-rem="on">开</button>
+        <button type="button" data-rem="off">关</button>
+      </div>
+      <label>
+        距上次喂奶超过 <input id="remmin" type="number" min="30" max="720" step="10"> 分钟
+      </label>
+      <label>
+        只在 <input id="remstart" type="time"> 到 <input id="remend" type="time"> 提醒
+      </label>
+      <label>
+        两次提醒至少隔 <input id="remcd" type="number" min="10" max="240" step="10"> 分钟
+      </label>
+      <p class="pophint" id="remhint">保存后小爱按这个设置播报；夜里不响</p>
       <h4 class="mt">自动刷新</h4>
       <label>
         每 <input id="autosec" type="number" min="10" max="600" step="10"> 秒刷新一次
@@ -1926,8 +1941,33 @@ const pop = document.getElementById('pop');
 const warnIn = document.getElementById('warnh');
 const alertIn = document.getElementById('alerth');
 const autoIn = document.getElementById('autosec');
+// 小爱喂奶提醒（存在桥上，同步到 HA 辅助实体）
+const remSeg = document.getElementById('remseg');
+const remMin = document.getElementById('remmin');
+const remStart = document.getElementById('remstart');
+const remEnd = document.getElementById('remend');
+const remCd = document.getElementById('remcd');
+const remHint = document.getElementById('remhint');
+let remCfg = { enabled: true, minutes: 180, start: '08:00', end: '20:00', cooldown: 60 };
+function paintRem() {
+  [...remSeg.children].forEach(b => b.classList.toggle('on', b.dataset.rem === (remCfg.enabled ? 'on' : 'off')));
+  remMin.value = remCfg.minutes; remStart.value = remCfg.start; remEnd.value = remCfg.end; remCd.value = remCfg.cooldown;
+}
+function getRemind() {
+  fetch('/settings/reminder', { cache: 'no-store' })
+    .then(r => r.json())
+    .then(j => { if (j && j.remind) { remCfg = Object.assign(remCfg, j.remind); paintRem(); remHint.textContent = '保存后小爱按这个设置播报；夜里不响'; } })
+    .catch(() => { remHint.textContent = '读取失败，仍可保存（会写入本机配置）'; });
+}
+remSeg.addEventListener('click', e => {
+  const b = e.target.closest('button[data-rem]'); if (!b) return;
+  remCfg.enabled = b.dataset.rem === 'on'; paintRem();
+});
 function showPop(open) {
-  if (open) { const c = getCfg(); warnIn.value = c.warn; alertIn.value = c.alert; autoIn.value = getAutoSec(); }
+  if (open) {
+    const c = getCfg(); warnIn.value = c.warn; alertIn.value = c.alert; autoIn.value = getAutoSec();
+    paintRem(); getRemind();
+  }
   pop.hidden = !open;
 }
 cfgBtn.addEventListener('click', e => { e.stopPropagation(); showPop(pop.hidden); });
@@ -1942,6 +1982,18 @@ document.getElementById('cfgsave').addEventListener('click', () => {
   let s = parseInt(autoIn.value, 10); if (!(s >= 10)) s = DEF_AUTO;
   s = Math.min(600, Math.max(10, s));
   setAutoSec(s); startAuto();
+  // 小爱提醒：先本地校验，再交给桥写配置并推给 HA
+  let rm = parseInt(remMin.value, 10); if (!(rm >= 30)) rm = 180; rm = Math.min(720, Math.max(30, rm));
+  let rc = parseInt(remCd.value, 10); if (!(rc >= 10)) rc = 60; rc = Math.min(240, Math.max(10, rc));
+  const rs = remStart.value || '08:00', re = remEnd.value || '20:00';
+  remCfg = { enabled: remCfg.enabled, minutes: rm, start: rs, end: re, cooldown: rc };
+  paintRem();
+  fetch('/settings/reminder', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(remCfg)
+  }).then(r => r.json()).then(j => {
+    if (j && j.ok) { remCfg = Object.assign(remCfg, j.remind || {}); paintRem(); }
+  }).catch(() => {});
   showPop(false); paintAgo();
 });
 document.getElementById('cfgreset').addEventListener('click', () => {
