@@ -342,6 +342,7 @@ SLEEP_OPEN_HOURS = 14          # 未闭合超过这么久，视为历史遗留�
 SLEEP_REMIND_HOURS = 6         # 未闭合多久开始提醒补说
 SLEEP_REMIND_DAY = (9, 19)     # 只在这些整点之间提醒；20:00–08:59 一律不响
 SLEEP_REMIND_HARD = (8, 19)    # 硬上限：配置怎么写都不许跨进夜里
+SLEEP_AUTO_MIN = 10           # 入睡不足这么久就记了喂奶，视为奶睡/加喂，不自动结束这一觉
 _reminded = set()              # 已提醒过的睡眠记录，避免反复播报
 
 
@@ -358,12 +359,28 @@ def _open_sleep():
     """最近一条还没闭合的睡眠：写了入睡时间，但没有结束时间也没有时长。"""
     now = dt.datetime.now()
     cand = [x for x in _table_rows('睡眠')
-            if x.get('类型') == '睡眠' and to_dt(x.get('记录时间'))
+            if eff_kind(x) == '睡眠' and to_dt(x.get('记录时间'))
             and not x.get('结束时间') and not x.get('时长(分钟)')
             and (now - to_dt(x['记录时间'])).total_seconds() <= SLEEP_OPEN_HOURS * 3600]
     if not cand:
         return None
     return max(cand, key=lambda x: to_dt(x['记录时间']))
+
+
+def _put_sleep_end(op, end):
+    """给一条未闭合睡眠补上结束时间；时长由飞书公式算，缓存里同步写一份让页面立刻能读到。"""
+    start = to_dt(op.get('记录时间'))
+    if not start or not end or end <= start:
+        return 0
+    mins = int(round((end - start).total_seconds() / 60))
+    tid = TABLE_IDS['睡眠']
+    r = api('PUT', f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records/{op["record_id"]}',
+            {'fields': {'结束时间': to_ms(end)}})
+    if r.get('code') != 0:
+        return 0
+    op['结束时间'] = to_ms(end)      # 同步缓存，问答和页面立刻能读到
+    op['时长(分钟)'] = float(mins)
+    return mins
 
 
 def close_sleep(payload):
@@ -382,17 +399,34 @@ def close_sleep(payload):
     if mins > SLEEP_MAX_MIN:
         ha_webhook('baby_warn', {'text': '宝宝这一段睡得有点久，是不是忘了说醒来？这次先不自动算，你看一下记录。'})
         return {'ok': True, 'closed': False, 'reason': f'跨度 {mins} 分钟，超过上限，未闭合'}
-    tid = TABLE_IDS['睡眠']
-    r = api('PUT', f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records/{op["record_id"]}',
-            {'fields': {'结束时间': to_ms(end)}})   # 时长由飞书公式自动算
-    if r.get('code') != 0:
+    if not _put_sleep_end(op, end):
         ha_webhook('baby_warn', {'text': '这次睡眠时长没算上，请再说一遍「宝宝醒了」。'})
-        return {'ok': False, 'error': str(r)[:200]}
-    op['结束时间'] = to_ms(end)      # 同步缓存，问答立刻能读到
-    op['时长(分钟)'] = float(mins)
+        return {'ok': False, 'error': '补结束时间失败'}
     ha_webhook('baby_answer', {'text': f'宝宝醒了，这次睡了{fmt_mins(mins)}。'})
     print(f'睡眠闭合 {op["record_id"]} {fmt_mins(mins)}', flush=True)
     return {'ok': True, 'closed': True, 'minutes': mins, 'record_id': op['record_id']}
+
+
+def end_sleep_on_feed(end_dt):
+    """正睡着的时候记了喂奶，说明这一觉已经醒了：把睡眠结束在喂奶那一刻。
+
+    入睡不足 SLEEP_AUTO_MIN 分钟就喂奶，多半是边吃边睡（奶睡），不当成醒了。
+    """
+    op = _open_sleep()
+    if not op:
+        return None
+    start = to_dt(op.get('记录时间'))
+    if not start or end_dt <= start:
+        return None
+    mins = int(round((end_dt - start).total_seconds() / 60))
+    if mins < SLEEP_AUTO_MIN or mins > SLEEP_MAX_MIN:
+        return None
+    got = _put_sleep_end(op, end_dt)
+    if not got:
+        print('喂奶自动结束睡眠失败', flush=True)
+        return None
+    print(f'喂奶自动结束睡眠 {op["record_id"]} {fmt_mins(got)}', flush=True)
+    return {'record_id': op['record_id'], 'minutes': got}
 
 
 SIDE_FIXUPS = (('又', '右'), ('佑', '右'), ('测', '侧'), ('策', '侧'),
@@ -607,8 +641,14 @@ def create(payload):
                     item[k] = f.get(k)
                 _tcache.setdefault(tname, {'rows': [], 'at': time.time()})['rows'].append(item)
                 ha_webhook('baby_feishu_record', {'type': kind, 'time': when_dt.strftime('%Y-%m-%d %H:%M')})
-                return {'ok': True, 'record_id': rec.get('record_id'),
-                        'table': tname, 'attempt': attempt}
+                res = {'ok': True, 'record_id': rec.get('record_id'),
+                       'table': tname, 'attempt': attempt}
+                if kind == '喂奶':
+                    # 睡着的时候喂奶 = 已经醒了，顺手把这一觉结束在喂奶时刻
+                    closed = end_sleep_on_feed(when_dt)
+                    if closed:
+                        res['sleep_closed'] = closed
+                return res
             last_err = r
         except Exception as e:
             last_err = str(e)
@@ -791,11 +831,11 @@ def answer(text):
         day = now.date() - dt.timedelta(days=1) if '昨天' in text else now.date()
         word = {'尿尿': '尿', '便便': '便便', '吐奶': '吐奶', '睡眠': '睡',
                 '辅食': '吃辅食', '喝水': '喝水'}[subj]
-        items = [x for x in rs if x.get('类型') == subj and to_dt(x.get('记录时间'))
+        items = [x for x in rs if eff_kind(x) == subj and to_dt(x.get('记录时间'))
                  and to_dt(x['记录时间']).date() == day]
         pre = '昨天' if '昨天' in text else '今天'
         if subj == '睡眠':
-            mins = sum(int(x.get('时长(分钟)') or 0) for x in items if x.get('类型') == '睡眠')
+            mins = sum(int(x.get('时长(分钟)') or 0) for x in items if eff_kind(x) == '睡眠')
             op = _open_sleep()
             tail = ''
             if op and to_dt(op['记录时间']).date() == day:
