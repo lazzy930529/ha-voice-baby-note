@@ -407,10 +407,10 @@ def close_sleep(payload):
     return {'ok': True, 'closed': True, 'minutes': mins, 'record_id': op['record_id']}
 
 
-def end_sleep_on_feed(end_dt):
-    """正睡着的时候记了喂奶，说明这一觉已经醒了：把睡眠结束在喂奶那一刻。
+def end_sleep_on_wake(end_dt, kind='喂奶'):
+    """正睡着的时候记了喂奶/辅食，说明这一觉已经醒了：把睡眠结束在那一刻。
 
-    入睡不足 SLEEP_AUTO_MIN 分钟就喂奶，多半是边吃边睡（奶睡），不当成醒了。
+    入睡不足 SLEEP_AUTO_MIN 分钟就吃，多半是边吃边睡（奶睡），不当成醒了。
     """
     op = _open_sleep()
     if not op:
@@ -423,9 +423,9 @@ def end_sleep_on_feed(end_dt):
         return None
     got = _put_sleep_end(op, end_dt)
     if not got:
-        print('喂奶自动结束睡眠失败', flush=True)
+        print(f'{kind}自动结束睡眠失败', flush=True)
         return None
-    print(f'喂奶自动结束睡眠 {op["record_id"]} {fmt_mins(got)}', flush=True)
+    print(f'{kind}自动结束睡眠 {op["record_id"]} {fmt_mins(got)}', flush=True)
     return {'record_id': op['record_id'], 'minutes': got}
 
 
@@ -643,9 +643,9 @@ def create(payload):
                 ha_webhook('baby_feishu_record', {'type': kind, 'time': when_dt.strftime('%Y-%m-%d %H:%M')})
                 res = {'ok': True, 'record_id': rec.get('record_id'),
                        'table': tname, 'attempt': attempt}
-                if kind == '喂奶':
-                    # 睡着的时候喂奶 = 已经醒了，顺手把这一觉结束在喂奶时刻
-                    closed = end_sleep_on_feed(when_dt)
+                if kind in ('喂奶', '辅食'):
+                    # 睡着的时候吃奶/吃辅食 = 已经醒了，顺手把这一觉结束在那一刻
+                    closed = end_sleep_on_wake(when_dt, kind)
                     if closed:
                         res['sleep_closed'] = closed
                 return res
