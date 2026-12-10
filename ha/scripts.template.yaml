@@ -1,0 +1,33 @@
+baby_say:
+  alias: 音箱播报（说完自动暂停）
+  description: >-
+    播报一段文字，按字数估个时长，说完再补一次 media_pause。
+    不补这一下的话，小爱播完会自己接着唱歌（22:21 实测播报「记录成功」后设备转 playing）。
+  mode: queued
+  max: 20
+  fields:
+    text:
+      description: 要说的话
+      example: 呼呼~记录成功！
+  variables:
+    dur: >-
+      {{ [[2, (((text | string | length) / 4.2) | round(0, 'ceil') | int) + 2] | max, 45] | min }}
+  sequence:
+    - action: media_player.volume_mute
+      target:
+        entity_id: media_player.xiaomi_oh2p_d795_play_control_2
+      data:
+        is_volume_muted: false
+      continue_on_error: true
+    - action: text.set_value
+      target:
+        entity_id: text.xiaomi_oh2p_d795_play_text_2
+      data:
+        value: "{{ text }}"
+      continue_on_error: true
+    - delay:
+        seconds: "{{ dur | int }}"
+    - action: media_player.media_pause
+      target:
+        entity_id: media_player.xiaomi_oh2p_d795_play_control_2
+      continue_on_error: true

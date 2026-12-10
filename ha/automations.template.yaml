@@ -433,18 +433,9 @@
           {{ (((now().timestamp() - l) // 60) | int) if l else 0 }}
         line: >-
           提醒一下，宝宝该喂奶了。距上次喂奶已经 {% if m < 60 %}{{ m }} 分钟{% else %}{{ (m // 60) | int }} 小时 {{ (m % 60) | int }} 分钟{% endif %}。
-    - action: media_player.volume_mute
-      target:
-        entity_id: media_player.xiaomi_oh2p_d795_play_control_2
+    - action: script.baby_say
       data:
-        is_volume_muted: false
-      continue_on_error: true
-    - action: text.set_value
-      target:
-        entity_id: text.xiaomi_oh2p_d795_play_text_2
-      data:
-        value: "{{ line }}"
-      continue_on_error: true
+        text: "{{ line }}"
     - action: logbook.log
       data:
         name: 喂奶提醒
@@ -600,18 +591,9 @@
   mode: queued
   max: 5
   actions:
-    - action: media_player.volume_mute
-      target:
-        entity_id: media_player.xiaomi_oh2p_d795_play_control_2
+    - action: script.baby_say
       data:
-        is_volume_muted: false
-      continue_on_error: true
-    - action: text.set_value
-      target:
-        entity_id: text.xiaomi_oh2p_d795_play_text_2
-      data:
-        value: "{{ trigger.json.text }}"
-      continue_on_error: true
+        text: "{{ trigger.json.text }}"
     - action: logbook.log
       data:
         name: 查询回答
@@ -628,12 +610,9 @@
   mode: queued
   max: 5
   actions:
-    - action: text.set_value
-      target:
-        entity_id: text.xiaomi_oh2p_d795_play_text_2
+    - action: script.baby_say
       data:
-        value: "{{ trigger.json.text }}"
-      continue_on_error: true
+        text: "{{ trigger.json.text }}"
 
 - id: baby_ok_speak
   alias: 记录成功播报
@@ -646,18 +625,9 @@
   mode: queued
   max: 10
   actions:
-    - action: media_player.volume_mute
-      target:
-        entity_id: media_player.xiaomi_oh2p_d795_play_control_2
+    - action: script.baby_say
       data:
-        is_volume_muted: false
-      continue_on_error: true
-    - action: text.set_value
-      target:
-        entity_id: text.xiaomi_oh2p_d795_play_text_2
-      data:
-        value: 呼呼~记录成功！
-      continue_on_error: true
+        text: 呼呼~记录成功！
     - action: logbook.log
       data:
         name: 记录成功
