@@ -212,6 +212,10 @@
   .dtitle { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #4d5a53; margin-bottom: 1px; }
   .dtitle b { font-weight: 600; white-space: nowrap; }
   .dtitle em { margin-left: auto; font-style: normal; font-size: 10.5px; color: #8b968f; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .dtitle em .dlg { display: inline-flex; align-items: center; gap: 3px; margin-left: 7px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .dtitle em .dlg:first-child { margin-left: 0; }
+  .dtitle em .dlg i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; flex: none; }
+  .dtitle em .dlg.off { opacity: .35; }
   .grip {
     cursor: grab; color: #c6d0ca; font-size: 12px; line-height: 1;
     padding: 3px 2px 3px 0; touch-action: none; user-select: none; -webkit-user-select: none;
@@ -1299,15 +1303,15 @@ function dashSpecs(out) {
 
   const ml = out.map(x => x.ml);
   const nFe = sum(out.map(x => x.fe)), nBo = sum(out.map(x => x.bo));
-  S.ml = { labels: L, kind: 'combo', unit: 'ml',
-    series: [
-      { name: '瓶喂', type: 'bar', color: '#efc57e', values: ml },
-      { name: '亲喂次数', type: 'line', unit: '次', color: '#7fb194', tc: '#4e7d62', values: out.map(x => x.fe) },
-      { name: '瓶喂次数', type: 'line', unit: '次', color: '#e8964a', tc: '#bb6a18', values: out.map(x => x.bo) }
+  S.ml = { labels: L, kind: 'multi', unit: 'ml',
+    bands: [
+      { key: 'ml', name: '瓶喂奶量', short: '瓶喂ml', type: 'bar', color: '#efc57e', values: ml, total: Math.round(sum(ml)) + 'ml' },
+      { key: 'fe', name: '亲喂次数', short: '亲喂次', type: 'bar', unit: '次', color: '#7fb194', tc: '#4e7d62', values: out.map(x => x.fe), total: nFe + '次' },
+      { key: 'bo', name: '瓶喂次数', short: '瓶喂次', type: 'bar', unit: '次', color: '#e8964a', tc: '#bb6a18', values: out.map(x => x.bo), total: nBo + '次' }
     ],
-    note: '<i style="color:#e0a94f">●</i>瓶喂' + Math.round(sum(ml)) + 'ml '
-      + '<i style="color:#7fb194">●</i>亲喂' + nFe + '次 '
-      + '<i style="color:#e8964a">●</i>瓶喂' + nBo + '次' };
+    note: '<span class="dlg" data-m="ml" title="瓶喂奶量共 ' + Math.round(sum(ml)) + 'ml，点一下隐藏 / 显示"><i style="background:#efc57e"></i>瓶喂ml</span>'
+      + '<span class="dlg" data-m="fe" title="亲喂共 ' + nFe + ' 次，点一下隐藏 / 显示"><i style="background:#7fb194"></i>亲喂次</span>'
+      + '<span class="dlg" data-m="bo" title="瓶喂共 ' + nBo + ' 次，点一下隐藏 / 显示"><i style="background:#e8964a"></i>瓶喂次</span>' };
 
   S.feeds = { labels: L, kind: 'stack', unit: '次',
     series: [
@@ -1381,6 +1385,7 @@ function renderChart(box, s) {
   box.innerHTML = '';
   box._spec = s;
   if (s.kind === 'donut') { box.innerHTML = donutHTML(s); return; }
+  if (s.kind === 'multi') { renderMulti(box, s); return; }
   const W = Math.round(box.clientWidth), H = Math.round(box.clientHeight);
   if (W < 60 || H < 46) return;
   const n = s.labels.length;
@@ -1391,30 +1396,21 @@ function renderChart(box, s) {
   const th = dashTheme();
   const night = document.body.classList.contains('night');
   const lab = night ? '#b7c7be' : '#4f5d55';
-  const padL = 30, padR = s.kind === 'combo' ? 30 : 16, padT = 18, padB = s.kind === 'combo' ? 24 : 15;
+  const padL = 30, padR = 16, padT = 18, padB = 15;
   const pw = W - padL - padR, ph = H - padT - padB;
   const band = pw / n;
   const X = i => padL + band * (i + 0.5);
 
   let vmax = 0, vmin = 0;
-  let vmax2 = 0, step2 = 1;                       // 组合图右轴（次数）
   if (s.kind === 'stack') {
     for (let i = 0; i < n; i++) vmax = Math.max(vmax, s.series.reduce((a, se) => a + (se.values[i] || 0), 0));
   } else {
-    const scaled = s.kind === 'combo' ? s.series.filter(se => se.type !== 'line') : s.series;
-    scaled.forEach(se => se.values.forEach(v => { if (v > vmax) vmax = v; }));
+    s.series.forEach(se => se.values.forEach(v => { if (v > vmax) vmax = v; }));
     if (s.zero === false) {
       vmin = Math.min(...s.series[0].values);
       if (vmax - vmin < 1e-6) { vmax += 1; vmin = Math.max(0, vmin - 1); }
       const pp = (vmax - vmin) * 0.20;
       vmax += pp; vmin = Math.max(0, vmin - pp);
-    }
-    if (s.kind === 'combo') {
-      s.series.filter(se => se.type === 'line').forEach(se => se.values.forEach(v => {
-        if (v > vmax2) vmax2 = v;
-      }));
-      step2 = niceStep(Math.max(1, vmax2) / 2);
-      vmax2 = Math.max(step2, Math.ceil(Math.max(0, vmax2) / step2) * step2);
     }
   }
   let step = niceStep((vmax - vmin) / 3 || 1);
@@ -1423,7 +1419,6 @@ function renderChart(box, s) {
   if (vmax <= vmin) vmax = vmin + step;
   const span = vmax - vmin;
   const Y = v => padT + ph - (v - vmin) / span * ph;
-  const Y2 = v => padT + ph - v / (vmax2 || 1) * ph;
   const bottom = padT + ph;
 
   const parts = [];
@@ -1434,13 +1429,6 @@ function renderChart(box, s) {
       + '" stroke="' + (Math.abs(v - vmin) < 1e-9 ? th.line : th.grid) + '" stroke-width="1"/>');
     parts.push('<text x="' + (padL - 6) + '" y="' + (y + 3.2) + '" text-anchor="end" font-size="9" fill="'
       + th.axis + '">' + fmtTick(v, step) + '</text>');
-  }
-
-  if (s.kind === 'combo') {   // 右轴：次数，单独一档刻度
-    for (let v = 0; v <= vmax2 + 1e-9; v += step2) {
-      parts.push('<text x="' + (W - padR + 5) + '" y="' + (Math.round(Y2(v)) + 3.2)
-        + '" text-anchor="start" font-size="8" fill="' + th.axis + '">' + fmtTick(v, step2) + '</text>');
-    }
   }
 
   const bw = Math.max(2, Math.min(band * 0.58, 24));
@@ -1495,35 +1483,6 @@ function renderChart(box, s) {
         if (showVal && gb >= 8) parts.push(vt(x + gb / 2, bottom - h - 3, fmtVal(v), 7.6));
       });
     });
-  } else if (s.kind === 'combo') {
-    // 柱=瓶喂毫升（左轴），两条线=亲喂/瓶喂次数（右轴）
-    const bar = s.series.find(se => se.type !== 'line') || s.series[0];
-    const barTxt = [];        // 毫升数最后画，压在次数线上面，读数才不被线割开
-    bar.values.forEach((v, i) => {
-      if (!(v > 0)) return;
-      const h = Math.max(2, (v - vmin) / span * ph);
-      parts.push('<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + (bottom - h).toFixed(1)
-        + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2.5" fill="' + bar.color + '"/>');
-      if (showVal) {
-        barTxt.push('<text x="' + X(i).toFixed(1) + '" y="' + (bottom - h - 4).toFixed(1)
-          + '" text-anchor="middle" font-size="8.6" font-weight="700" fill="' + lab
-          + '" paint-order="stroke" stroke="' + th.dot + '" stroke-width="3" stroke-linejoin="round">'
-          + labVal(v, s) + '</text>');
-      }
-    });
-    s.series.filter(se => se.type === 'line').forEach(se => {
-      if (!se.values.some(v => v > 0)) return;
-      const pts = se.values.map((v, i) => [X(i), Y2(v)]);
-      if (pts.length > 1) {
-        parts.push('<polyline points="' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')
-          + '" fill="none" stroke="' + se.color + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>');
-      }
-      pts.forEach(p => {
-        parts.push('<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="2.6" fill="'
-          + se.color + '" stroke="' + th.dot + '" stroke-width="1.2"/>');
-      });
-    });
-    barTxt.forEach(t => parts.push(t));
   } else if (s.kind === 'line') {
     const se = s.series[0];
     const pts = se.values.map((v, i) => [X(i), Y(v)]);
@@ -1553,32 +1512,15 @@ function renderChart(box, s) {
     }
   }
 
-  const everyDay = s.kind === 'combo' && band >= 44;   // 只有 7 天这种宽格子才每天挂亲喂/瓶喂次数，14/30 天靠点按看
-  const xs = everyDay ? 1 : Math.max(1, Math.ceil(n / 6));
+  const xs = Math.max(1, Math.ceil(n / 6));
   let lastX = -999;
   for (let i = 0; i < n; i++) {
     if (!(i === 0 || i === n - 1 || i % xs === 0)) continue;
     const x = X(i);
     if (x - lastX < 26) continue;
-    parts.push('<text x="' + x.toFixed(1) + '" y="' + (everyDay ? H - 11 : H - 3) + '" text-anchor="middle" font-size="9" fill="'
+    parts.push('<text x="' + x.toFixed(1) + '" y="' + (H - 3) + '" text-anchor="middle" font-size="9" fill="'
       + th.axis + '">' + s.labels[i] + '</text>');
     lastX = x;
-  }
-
-  if (everyDay) {
-    // 每天两个小次数：绿=亲喂、橙=瓶喂，和两条线同色，不挤在图里
-    const lines = s.series.filter(se => se.type === 'line');
-    if (lines.length === 2) {
-      for (let i = 0; i < n; i++) {
-        const x = X(i);
-        parts.push('<text x="' + (x - 5).toFixed(1) + '" y="' + (H - 2) + '" text-anchor="end" font-size="8" font-weight="600" fill="'
-          + (lines[0].tc || lines[0].color) + '">' + Math.round(lines[0].values[i] || 0) + '</text>');
-        parts.push('<text x="' + x.toFixed(1) + '" y="' + (H - 2) + '" text-anchor="middle" font-size="8" fill="'
-          + th.axis + '">·</text>');
-        parts.push('<text x="' + (x + 5).toFixed(1) + '" y="' + (H - 2) + '" text-anchor="start" font-size="8" font-weight="600" fill="'
-          + (lines[1].tc || lines[1].color) + '">' + Math.round(lines[1].values[i] || 0) + '</text>');
-      }
-    }
   }
 
   parts.push('<line class="guide" x1="0" x2="0" y1="' + padT + '" y2="' + bottom
@@ -1588,6 +1530,106 @@ function renderChart(box, s) {
   box.innerHTML = parts.join('');
   box._geo = { padL: padL, band: band, n: n };
   bindTip(box, s);
+}
+
+/* --- 多指标小多图：每个指标一条独立刻度，上下分带，互不打架 --- */
+const ML_ON_KEY = 'dashMlOn';
+function mlOn() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(ML_ON_KEY) || 'null'); } catch (e) {}
+  return Object.assign({ ml: 1, fe: 1, bo: 1 }, raw || {});
+}
+function setMlOn(o) {
+  try { localStorage.setItem(ML_ON_KEY, JSON.stringify(o)); } catch (e) {}
+}
+
+function renderMulti(box, s) {
+  box.innerHTML = '';
+  box._spec = s;
+  const W = Math.round(box.clientWidth), H = Math.round(box.clientHeight);
+  if (W < 60 || H < 46) return;
+  const n = s.labels.length;
+  const on = mlOn();
+  const active = s.bands.filter(b => on[b.key]);
+  if (!active.length) { box.innerHTML = '<div class="dempty">指标都关掉了，点标题右边的色块打开</div>'; return; }
+  if (!active.some(b => b.values.some(v => v > 0))) { box.innerHTML = '<div class="dempty">窗口内没有喂奶记录</div>'; return; }
+  const th = dashTheme();
+  const night = document.body.classList.contains('night');
+  const lab = night ? '#b7c7be' : '#4f5d55';
+  const padL = 26, padR = 8, padT = 12, padB = 15;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const band = pw / n;
+  const X = i => padL + band * (i + 0.5);
+  const mlBand = s.bands.find(b => b.key === 'ml');
+  const cntBands = s.bands.filter(b => b.key !== 'ml' && on[b.key]);
+  const groups = [];
+  if (on.ml) groups.push([mlBand]);
+  if (cntBands.length) groups.push(cntBands);
+  const gap = groups.length > 1 ? 11 : 0;
+  const avail = ph - gap;
+  const hTop = groups.length > 1 ? Math.round(avail * 0.58) : avail;
+  const heights = groups.length > 1 ? [hTop, avail - hTop] : [avail];
+  const parts = [];
+  parts.push('<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" style="touch-action:pan-y">');
+  let top = padT;
+  groups.forEach((grp, gi) => {
+    const gh = heights[gi], bottom = top + gh;
+    let mx = 0;
+    grp.forEach(b => b.values.forEach(v => { if (v > mx) mx = v; }));
+    const st = niceStep((mx || 1) / 3);
+    const vmax = Math.max(st, Math.ceil((mx * 1.15) / st) * st);   // 留一点顶部空间，数字才放得下
+    const Y = v => bottom - v / vmax * gh;
+    parts.push('<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + (bottom + 0.5).toFixed(1)
+      + '" y2="' + (bottom + 0.5).toFixed(1) + '" stroke="' + th.line + '" stroke-width="1"/>');
+    [0, vmax].forEach(v => {
+      parts.push('<text x="' + (padL - 5) + '" y="' + (Math.round(Y(v)) + 3.2) + '" text-anchor="end" font-size="8.5" fill="'
+        + th.axis + '">' + fmtTick(v, st) + '</text>');
+    });
+    const one = grp.length === 1;
+    const bw = one ? Math.max(2, Math.min(band * 0.56, 26)) : Math.max(2, Math.min(band * 0.30, 13));
+    grp.forEach((b, k) => {
+      b.values.forEach((v, i) => {
+        if (!(v > 0)) return;
+        const h = Math.max(1.5, v / vmax * gh);
+        const x = one ? X(i) : X(i) + (k - (grp.length - 1) / 2) * (bw + 2);
+        parts.push('<rect x="' + (x - bw / 2).toFixed(1) + '" y="' + (bottom - h).toFixed(1)
+          + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + b.color + '"/>');
+        const showTxt = one ? band >= 20 : band >= 30;
+        if (showTxt) {
+          // 贴着带顶的柱子，数字挪到柱内顶部，白字，避免压到上面那一带
+          let ty = bottom - h - 3, inBar = false;
+          if (ty < top + 6) { ty = bottom - h + 10; inBar = true; }
+          parts.push('<text x="' + x.toFixed(1) + '" y="' + ty.toFixed(1)
+            + '" text-anchor="middle" font-size="' + (one ? 8.4 : 7.4) + '" font-weight="700" fill="'
+            + (inBar ? '#fff' : (one ? lab : (night ? b.color : (b.tc || b.color))))
+            + '" paint-order="stroke" stroke="' + (inBar ? 'none' : th.dot) + '" stroke-width="2.6" stroke-linejoin="round">'
+            + fmtVal(v) + '</text>');
+        }
+      });
+    });
+    top = bottom + gap;
+  });
+  const xs = band >= 30 ? 1 : Math.max(1, Math.ceil(n / 6));
+  let lastX = -999;
+  for (let i = 0; i < n; i++) {
+    if (!(i === 0 || i === n - 1 || i % xs === 0)) continue;
+    const x = X(i);
+    if (x - lastX < 24) continue;
+    parts.push('<text x="' + x.toFixed(1) + '" y="' + (H - 3) + '" text-anchor="middle" font-size="9" fill="'
+      + th.axis + '">' + s.labels[i] + '</text>');
+    lastX = x;
+  }
+  parts.push('<line class="guide" x1="0" x2="0" y1="' + padT + '" y2="' + (H - padB)
+    + '" stroke="' + (night ? '#4a6b5a' : '#a9c4b5')
+    + '" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>');
+  parts.push('</svg>');
+  box.innerHTML = parts.join('');
+  box._geo = { padL: padL, band: band, n: n };
+  bindTip(box, {
+    labels: s.labels,
+    unit: s.unit,
+    series: active.map(b => ({ name: b.name, color: b.color, unit: b.unit, values: b.values }))
+  });
 }
 
 function donutHTML(s) {
@@ -1676,6 +1718,10 @@ function renderDash() {
   document.getElementById('dgrid').classList.toggle('dash-edit', dashEditMode && !narrow);
   sec.hidden = false;
   paintDash();
+  const mo = mlOn();
+  document.querySelectorAll('#dgrid .dcard[data-id="ml"] .dlg').forEach(el => {
+    el.classList.toggle('off', !mo[el.dataset.m]);
+  });
   drawChips();
 }
 
@@ -1721,6 +1767,18 @@ function paintDash() {
 function initDashGrid() {
   const grid = document.getElementById('dgrid');
   let dragId = null, rz = null;
+
+  // 点标题右边的色块，切换这张图里哪个指标显示
+  grid.addEventListener('click', e => {
+    const d = e.target.closest('.dlg');
+    if (!d) return;
+    const cur = mlOn(), next = Object.assign({}, cur);
+    const k = d.dataset.m;
+    next[k] = cur[k] ? 0 : 1;
+    if (!next.ml && !next.fe && !next.bo) return;   // 至少留一个，不然这卡就空了
+    setMlOn(next);
+    renderDash();
+  });
 
   grid.addEventListener('pointerdown', e => {
     if (dashCols() === 2 || !dashEditMode) return;
