@@ -1157,7 +1157,7 @@ function bucketDays(n) {
   const out = [];
   for (let k = n - 1; k >= 0; k--) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - k);
-    out.push({ d, bm: 0, fm: 0, ml: 0, pumpMl: 0, pumpCnt: 0, pee: 0, poo: 0,
+    out.push({ d, bm: 0, fm: 0, ml: 0, fe: 0, bo: 0, pumpMl: 0, pumpCnt: 0, pee: 0, poo: 0,
                sleep: 0, gapSum: 0, gapCnt: 0 });
   }
   return out;
@@ -1191,6 +1191,10 @@ function fillBuckets(out, evs) {
     if (e.kind === '喂奶') {
       b.ml += e.amt || 0;
       if (e.milk === '配方奶') b.fm++; else b.bm++;
+      // 亲喂 / 瓶喂：有毫升数算瓶喂，其余算亲喂（老记录没这个字段时按奶量推断）
+      if (e.feed === '亲喂') b.fe++;
+      else if (e.feed === '瓶喂') b.bo++;
+      else if (e.amt) b.bo++; else b.fe++;
       feeds.push(st);
     } else if (isPump(e)) {
       b.pumpMl += e.amt || 0; b.pumpCnt++;
@@ -1294,9 +1298,16 @@ function dashSpecs(out) {
   const S = {};
 
   const ml = out.map(x => x.ml);
-  S.ml = { labels: L, kind: 'bar', unit: 'ml',
-    series: [{ name: '奶量', color: '#efc57e', values: ml }],
-    note: '共 ' + Math.round(sum(ml)) + ' ml' };
+  const nFe = sum(out.map(x => x.fe)), nBo = sum(out.map(x => x.bo));
+  S.ml = { labels: L, kind: 'combo', unit: 'ml',
+    series: [
+      { name: '瓶喂', type: 'bar', color: '#efc57e', values: ml },
+      { name: '亲喂次数', type: 'line', unit: '次', color: '#7fb194', tc: '#4e7d62', values: out.map(x => x.fe) },
+      { name: '瓶喂次数', type: 'line', unit: '次', color: '#e8964a', tc: '#bb6a18', values: out.map(x => x.bo) }
+    ],
+    note: '<i style="color:#e0a94f">●</i>瓶喂' + Math.round(sum(ml)) + 'ml '
+      + '<i style="color:#7fb194">●</i>亲喂' + nFe + '次 '
+      + '<i style="color:#e8964a">●</i>瓶喂' + nBo + '次' };
 
   S.feeds = { labels: L, kind: 'stack', unit: '次',
     series: [
@@ -1380,21 +1391,30 @@ function renderChart(box, s) {
   const th = dashTheme();
   const night = document.body.classList.contains('night');
   const lab = night ? '#b7c7be' : '#4f5d55';
-  const padL = 30, padR = 16, padT = 18, padB = 15;
+  const padL = 30, padR = s.kind === 'combo' ? 30 : 16, padT = 18, padB = s.kind === 'combo' ? 24 : 15;
   const pw = W - padL - padR, ph = H - padT - padB;
   const band = pw / n;
   const X = i => padL + band * (i + 0.5);
 
   let vmax = 0, vmin = 0;
+  let vmax2 = 0, step2 = 1;                       // 组合图右轴（次数）
   if (s.kind === 'stack') {
     for (let i = 0; i < n; i++) vmax = Math.max(vmax, s.series.reduce((a, se) => a + (se.values[i] || 0), 0));
   } else {
-    s.series.forEach(se => se.values.forEach(v => { if (v > vmax) vmax = v; }));
+    const scaled = s.kind === 'combo' ? s.series.filter(se => se.type !== 'line') : s.series;
+    scaled.forEach(se => se.values.forEach(v => { if (v > vmax) vmax = v; }));
     if (s.zero === false) {
       vmin = Math.min(...s.series[0].values);
       if (vmax - vmin < 1e-6) { vmax += 1; vmin = Math.max(0, vmin - 1); }
       const pp = (vmax - vmin) * 0.20;
       vmax += pp; vmin = Math.max(0, vmin - pp);
+    }
+    if (s.kind === 'combo') {
+      s.series.filter(se => se.type === 'line').forEach(se => se.values.forEach(v => {
+        if (v > vmax2) vmax2 = v;
+      }));
+      step2 = niceStep(Math.max(1, vmax2) / 2);
+      vmax2 = Math.max(step2, Math.ceil(Math.max(0, vmax2) / step2) * step2);
     }
   }
   let step = niceStep((vmax - vmin) / 3 || 1);
@@ -1403,6 +1423,7 @@ function renderChart(box, s) {
   if (vmax <= vmin) vmax = vmin + step;
   const span = vmax - vmin;
   const Y = v => padT + ph - (v - vmin) / span * ph;
+  const Y2 = v => padT + ph - v / (vmax2 || 1) * ph;
   const bottom = padT + ph;
 
   const parts = [];
@@ -1413,6 +1434,13 @@ function renderChart(box, s) {
       + '" stroke="' + (Math.abs(v - vmin) < 1e-9 ? th.line : th.grid) + '" stroke-width="1"/>');
     parts.push('<text x="' + (padL - 6) + '" y="' + (y + 3.2) + '" text-anchor="end" font-size="9" fill="'
       + th.axis + '">' + fmtTick(v, step) + '</text>');
+  }
+
+  if (s.kind === 'combo') {   // 右轴：次数，单独一档刻度
+    for (let v = 0; v <= vmax2 + 1e-9; v += step2) {
+      parts.push('<text x="' + (W - padR + 5) + '" y="' + (Math.round(Y2(v)) + 3.2)
+        + '" text-anchor="start" font-size="8" fill="' + th.axis + '">' + fmtTick(v, step2) + '</text>');
+    }
   }
 
   const bw = Math.max(2, Math.min(band * 0.58, 24));
@@ -1467,6 +1495,35 @@ function renderChart(box, s) {
         if (showVal && gb >= 8) parts.push(vt(x + gb / 2, bottom - h - 3, fmtVal(v), 7.6));
       });
     });
+  } else if (s.kind === 'combo') {
+    // 柱=瓶喂毫升（左轴），两条线=亲喂/瓶喂次数（右轴）
+    const bar = s.series.find(se => se.type !== 'line') || s.series[0];
+    const barTxt = [];        // 毫升数最后画，压在次数线上面，读数才不被线割开
+    bar.values.forEach((v, i) => {
+      if (!(v > 0)) return;
+      const h = Math.max(2, (v - vmin) / span * ph);
+      parts.push('<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + (bottom - h).toFixed(1)
+        + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2.5" fill="' + bar.color + '"/>');
+      if (showVal) {
+        barTxt.push('<text x="' + X(i).toFixed(1) + '" y="' + (bottom - h - 4).toFixed(1)
+          + '" text-anchor="middle" font-size="8.6" font-weight="700" fill="' + lab
+          + '" paint-order="stroke" stroke="' + th.dot + '" stroke-width="3" stroke-linejoin="round">'
+          + labVal(v, s) + '</text>');
+      }
+    });
+    s.series.filter(se => se.type === 'line').forEach(se => {
+      if (!se.values.some(v => v > 0)) return;
+      const pts = se.values.map((v, i) => [X(i), Y2(v)]);
+      if (pts.length > 1) {
+        parts.push('<polyline points="' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')
+          + '" fill="none" stroke="' + se.color + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>');
+      }
+      pts.forEach(p => {
+        parts.push('<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="2.6" fill="'
+          + se.color + '" stroke="' + th.dot + '" stroke-width="1.2"/>');
+      });
+    });
+    barTxt.forEach(t => parts.push(t));
   } else if (s.kind === 'line') {
     const se = s.series[0];
     const pts = se.values.map((v, i) => [X(i), Y(v)]);
@@ -1496,15 +1553,32 @@ function renderChart(box, s) {
     }
   }
 
-  const xs = Math.max(1, Math.ceil(n / 6));
+  const everyDay = s.kind === 'combo' && band >= 44;   // 只有 7 天这种宽格子才每天挂亲喂/瓶喂次数，14/30 天靠点按看
+  const xs = everyDay ? 1 : Math.max(1, Math.ceil(n / 6));
   let lastX = -999;
   for (let i = 0; i < n; i++) {
     if (!(i === 0 || i === n - 1 || i % xs === 0)) continue;
     const x = X(i);
     if (x - lastX < 26) continue;
-    parts.push('<text x="' + x.toFixed(1) + '" y="' + (H - 3) + '" text-anchor="middle" font-size="9" fill="'
+    parts.push('<text x="' + x.toFixed(1) + '" y="' + (everyDay ? H - 11 : H - 3) + '" text-anchor="middle" font-size="9" fill="'
       + th.axis + '">' + s.labels[i] + '</text>');
     lastX = x;
+  }
+
+  if (everyDay) {
+    // 每天两个小次数：绿=亲喂、橙=瓶喂，和两条线同色，不挤在图里
+    const lines = s.series.filter(se => se.type === 'line');
+    if (lines.length === 2) {
+      for (let i = 0; i < n; i++) {
+        const x = X(i);
+        parts.push('<text x="' + (x - 5).toFixed(1) + '" y="' + (H - 2) + '" text-anchor="end" font-size="8" font-weight="600" fill="'
+          + (lines[0].tc || lines[0].color) + '">' + Math.round(lines[0].values[i] || 0) + '</text>');
+        parts.push('<text x="' + x.toFixed(1) + '" y="' + (H - 2) + '" text-anchor="middle" font-size="8" fill="'
+          + th.axis + '">·</text>');
+        parts.push('<text x="' + (x + 5).toFixed(1) + '" y="' + (H - 2) + '" text-anchor="start" font-size="8" font-weight="600" fill="'
+          + (lines[1].tc || lines[1].color) + '">' + Math.round(lines[1].values[i] || 0) + '</text>');
+      }
+    }
   }
 
   parts.push('<line class="guide" x1="0" x2="0" y1="' + padT + '" y2="' + bottom
@@ -1552,7 +1626,7 @@ function bindTip(box, s) {
       const v = se.values[i];
       if (v === undefined) return;
       html += '<div class="r"><i style="background:' + (k === 0 && s.color ? s.color(v, i) : se.color)
-        + '"></i><u>' + se.name + '</u>' + fmtVal(v) + (s.unit ? ' ' + s.unit : '') + '</div>';
+        + '"></i><u>' + se.name + '</u>' + fmtVal(v) + (se.unit || s.unit ? ' ' + (se.unit || s.unit) : '') + '</div>';
     });
     tip.innerHTML = html;
     tip.classList.add('on');
