@@ -635,6 +635,34 @@
         value: "{{ trigger.json.text }}"
       continue_on_error: true
 
+- id: baby_ok_speak
+  alias: 记录成功播报
+  description: 飞书桥确认真的写进去以后，音箱出一声短确认，不用再猜有没有记上
+  trigger:
+    - platform: webhook
+      webhook_id: baby_ok
+      allowed_methods: [POST]
+      local_only: false
+  mode: queued
+  max: 10
+  actions:
+    - action: media_player.volume_mute
+      target:
+        entity_id: media_player.xiaomi_oh2p_d795_play_control_2
+      data:
+        is_volume_muted: false
+      continue_on_error: true
+    - action: text.set_value
+      target:
+        entity_id: text.xiaomi_oh2p_d795_play_text_2
+      data:
+        value: 呼呼~记录成功！
+      continue_on_error: true
+    - action: logbook.log
+      data:
+        name: 记录成功
+        message: "{{ trigger.json.type | default('记录') }} {{ trigger.json.time | default('') }} 已写入飞书"
+
 - id: 'baby_boot_clear'
   alias: 启动清缓冲
   description: HA 启动时清空对话缓冲与最近听到，避免重放旧句子

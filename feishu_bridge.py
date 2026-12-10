@@ -641,6 +641,7 @@ def create(payload):
                     item[k] = f.get(k)
                 _tcache.setdefault(tname, {'rows': [], 'at': time.time()})['rows'].append(item)
                 ha_webhook('baby_feishu_record', {'type': kind, 'time': when_dt.strftime('%Y-%m-%d %H:%M')})
+                ha_webhook('baby_ok', {'type': kind, 'time': when_norm})   # 只有真写成功了才出声确认
                 res = {'ok': True, 'record_id': rec.get('record_id'),
                        'table': tname, 'attempt': attempt}
                 if kind in ('喂奶', '辅食'):
