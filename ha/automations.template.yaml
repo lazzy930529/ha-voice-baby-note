@@ -150,7 +150,7 @@
           {%- endif -%}
           {#- 泵奶裸数字：泵了150 / 吸了一百二 / 挤奶120（排除 X分钟） -#}
           {%- if amt == 0 -%}
-          {%- set pml = t | regex_findall('(?:泵奶|吸奶|挤奶|泵了|吸了|挤了|打了|泵|吸|挤|打)[了啦]?\s*([0-9]{2,3}|[零〇一二两三四五六七八九十百]+)(?!\s*[0-9零〇一二两三四五六七八九十]*\s*(?:分钟|分|点|度|斤|公斤|厘米|公分|次|个))') -%}
+          {%- set pml = t | regex_findall('(?:泵奶|吸奶|挤奶|洗脸|洗奶|洗乃|稀奶|洗来|西来|吸乃|西奶|泵了|吸了|挤了|打了|泵|吸|挤|打)[了啦]?\s*([0-9]{2,3}|[零〇一二两三四五六七八九十百]+)(?!\s*[0-9零〇一二两三四五六七八九十]*\s*(?:分钟|分|点|度|斤|公斤|厘米|公分|次|个))') -%}
           {%- if (pml | length) > 0 -%}{%- set v4 = tonum(pml[0]) | float(0) -%}{%- if v4 >= 10 and v4 <= 500 -%}{%- set amt = v4 -%}{%- endif -%}{%- endif -%}
           {%- endif -%}
           {#- 时长（分钟）：支持 X小时Y分钟 / 半小时 / 一个半小时 / 一刻钟，且排除"X分钟前" -#}
@@ -243,7 +243,7 @@
           {%- if meta and not has_data -%}
           {%- elif '提醒' in t or '闹钟' in t or '叫我' in t or '定时' in t -%}
           {%- set kind = '其他' -%}
-          {%- elif ('洗' in t or '消毒' in t or '刷' in t) and amt == 0 and dur == 0 -%}{%- set kind = '其他' -%}
+          {%- elif ('洗' in t or '消毒' in t or '刷' in t or '擦' in t or '澡' in t) and amt == 0 -%}{%- set kind = '其他' -%}
           {%- elif '吐奶' in t or '吐了' in t or '溢奶' in t or '回奶' in t or '喷奶' in t or '吐乃' in t -%}{%- set kind = '吐奶' -%}
           {%- elif '体温' in t or '发烧' in t or '温度' in t or '度' in t and tp > 0 -%}{%- set kind = '体温' -%}
           {%- elif tp > 0 and ('度' in t or '℃' in t) -%}{%- set kind = '体温' -%}
@@ -265,9 +265,12 @@
           {%- endfor -%}
           {%- if '?' in t or '？' in t -%}{%- set isq.v = true -%}{%- endif -%}
           {#- 吸奶：妈妈侧动作，关键词族 + 同音，且不含宝宝主语才算吸奶（含宝宝=亲喂） -#}
+          {%- set pump_hom = ('洗脸' in t) or ('洗奶' in t) or ('洗乃' in t) or ('稀奶' in t) or ('洗来' in t) or ('西来' in t) or ('吸赖' in t) -%}
           {%- set pump = ('泵奶' in t) or ('棒奶' in t) or ('邦奶' in t) or ('泵乃' in t) or ('棒乃' in t) or ('打奶' in t) or ('吸奶' in t) or ('西奶' in t) or ('熙奶' in t) or ('吸乃' in t) or ('挤奶' in t) or ('几奶' in t) or ('机奶' in t) or ('抽奶' in t) or ('吸出来' in t) or ('泵了' in t) or ('吸了' in t) or ('挤了' in t) -%}
+          {#- 洗脸/洗奶 是小爱把「吸奶」听岔的常见写法：只有带着数字才算，单独说「洗脸」还是家务 #}
+          {%- if pump_hom and amt > 0 -%}{%- set pump = true -%}{%- endif -%}
           {%- set cleaning = ('洗' in t) or ('消毒' in t) or ('刷' in t) -%}
-          {%- if pump and (not baby) and (not cleaning) -%}{%- set kind = '吸奶' -%}{%- endif -%}
+          {%- if pump and (not baby) and (not cleaning or pump_hom) -%}{%- set kind = '吸奶' -%}{%- endif -%}
           {%- set ctx = states('input_datetime.baby_ctx') -%}{%- set ctx_ok = false -%}{%- set has_signal = amt > 0 or dur > 0 or tp > 0 or wtkg > 0 or ht > 0 or ('屎' in t) or ('尿' in t) or ('吐' in t) or ('便' in t) or ('睡' in t) or ('醒' in t) -%}{%- if ctx not in ['unknown','unavailable','None','none',''] and has_signal -%}{%- set gap = as_timestamp(now()) - as_timestamp(ctx) -%}{%- if gap >= 0 and gap <= 20 -%}{%- set ctx_ok = true -%}{%- endif -%}{%- endif -%}{%- set baby = baby or ctx_ok -%}{{ {'kind':(kind if (baby or kind == '吸奶') else '其他'),'isq':isq.v,'baby':baby,'ts':dt.isoformat(),'ts_epoch':dt.timestamp(),
           'amt':amt,'dur':dur,'side':side,'temp':tp,'wtkg':wtkg,'wt_raw':wt_raw,'ht':ht,
           'period':pn.p,'has_time':has_time,'txt':t,'subject':(baby or kind == '吸奶')} | tojson }}

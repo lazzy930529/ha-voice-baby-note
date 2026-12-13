@@ -539,6 +539,15 @@ def create(payload):
     kind = payload.get('kind')
     if kind == '泵奶':
         kind = '吸奶'          # 旧说法/旧自动化仍会传「泵奶」，统一按「吸奶」落库
+    # 小爱把「吸奶」常听成「洗脸 / 洗奶 / 稀奶」：带毫升数、又不是宝宝，就按吸奶兜回来
+    raw0 = payload.get('raw') or ''
+    if kind in ('其他', '喂奶') and re.search(r'(?:洗脸|洗奶|洗乃|稀奶|洗来|西来|吸赖)', raw0) \
+            and '毫升' in raw0 and not re.search(r'宝宝|宝贝|娃|孩子', raw0):
+        m0 = re.search(r'(\d{2,3})\s*毫升', raw0)
+        if m0:
+            print(f"吸奶兜底：{raw0} → 吸奶 {payload.get('amt') or m0.group(1)}ml", flush=True)
+            payload = {**payload, 'kind': '吸奶', 'amt': payload.get('amt') or float(m0.group(1))}
+            kind = '吸奶'
     if kind == '醒来':
         return close_sleep(payload)
     when = payload.get('time')
