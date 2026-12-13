@@ -49,6 +49,14 @@
   }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 16px; }
   h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: .2px; }
+  /* 宝宝年龄小胶囊：X年X月X天，为 0 的单位不显示 */
+  .age {
+    display: inline-block; margin-left: 6px; padding: 1px 8px 2px;
+    font-size: 11.5px; font-weight: 600; letter-spacing: .2px; vertical-align: 1.5px;
+    color: #5f7a6b; background: #eef6f1; border: 1px solid #e2eee7; border-radius: 999px;
+  }
+  body.night .age { color: #9fd8b6; background: #15241d; border-color: #22332a; }
+  .age:empty { display: none; }
   .sub { font-size: 12px; color: var(--muted); }
 
   .legend { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 8px 0 2px; }
@@ -506,7 +514,7 @@
 <div id="ptr">下拉刷新</div>
 <div class="card">
   <header>
-    <h1>悦悦 · 成长记录</h1>
+    <h1>悦悦 · 成长记录<span class="age" id="age"></span></h1>
     <span class="status" id="status">加载中…</span>
   </header>
 
@@ -2286,8 +2294,32 @@ setInterval(tickAgo, 10000);        // 「距上次喂奶/吸奶」实时走
 setInterval(nightCheck, 30000);
 startAuto();
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { load(false); }   // 切回来先补一次最新数据
+  if (!document.hidden) { load(false); setAge(); }   // 切回来先补一次最新数据
 });
+
+/* 年龄：2026-11-16 出生，显示「X年X月X天」，为 0 的单位不写 */
+const BIRTH = [2026, 11, 16];
+function ageText(now = new Date()) {
+  const [by, bm, bd] = BIRTH;
+  if (!by) return '';
+  const t = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const b = new Date(by, bm - 1, bd);
+  if (t < b) return '';
+  let y = t.getFullYear() - by, m = t.getMonth() - (bm - 1), d = t.getDate() - bd;
+  if (d < 0) { m -= 1; d += new Date(t.getFullYear(), t.getMonth(), 0).getDate(); }  // 借上个月的天数
+  if (m < 0) { y -= 1; m += 12; }
+  const out = [];
+  if (y) out.push(y + '年');
+  if (m) out.push(m + '月');
+  if (d || (!y && !m)) out.push(d + '天');
+  return out.join('');
+}
+function setAge() {
+  const el = document.getElementById('age');
+  if (el) { const v = ageText(); el.textContent = v; el.title = v ? '出生 2026-11-16' : ''; }
+}
+setAge();
+setInterval(setAge, 60 * 1000);   // 跨零点自动进位
 
 initDashGrid();
 getRemind();        // 先取提醒阈值，卡片配色跟它走
