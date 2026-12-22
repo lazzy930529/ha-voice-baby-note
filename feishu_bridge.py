@@ -234,7 +234,7 @@ def _read_table(name, tid):
         try:
             r = api('GET', f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records?page_size=200',
                     timeout=25)
-            if r.get('code') in (1254607, 1254291):
+            if r.get('code') in (1254607, 1254291, 1254002):
                 print(f'读表未就绪 {name}，重试', flush=True)
                 time.sleep(1.5 + attempt)
                 continue
@@ -269,6 +269,23 @@ def _read_table(name, tid):
 
 
 _tcache = {}          # 每张表独立缓存：{表名: {'rows': [...], 'at': ts}}
+# periodic 每分钟刷一遍；万一某几轮全失败（飞书偶发 1254002），页面来取数时按表催一次，
+# 这样手动在飞书里补的记录也能在 1 分钟内自己进来，不用等下一轮或重启。
+CACHE_STALE = 60      # 缓存超过这么久，就认为该更新
+BOOST_GAP = 45        # 同一张表两次催刷新至少隔这么久，避免多端页面把飞书压爆
+BOOST_TABLES = ('喂奶', '吸奶', '睡眠', '排泄')
+_boost_at = {}
+
+
+def boost_refresh(name):
+    now = time.time()
+    if now - _boost_at.get(name, 0) < BOOST_GAP:
+        return
+    c = _tcache.get(name)
+    if c and now - c.get('at', 0) < CACHE_STALE:
+        return
+    _boost_at[name] = now
+    threading.Thread(target=_refresh_one, args=(name,), daemon=True).start()
 # 飞书单请求 3~11 秒浮动，所以不在请求路径上读网络：后台线程并行刷新，读写都只碰缓存。
 CACHE_TTL = 300
 
@@ -303,7 +320,8 @@ def refresh_all():
             _refresh_one(name)
 
     q_lock = threading.Lock()
-    ths = [threading.Thread(target=worker, args=(i,)) for i in range(2)]
+    # 并发降到 1 路：飞书对同一个 Base 并发读很敏感（1254002 Fail），一轮刷完约十几秒
+    ths = [threading.Thread(target=worker, args=(i,)) for i in range(1)]
     for t in ths:
         t.start()
     for t in ths:
@@ -675,6 +693,18 @@ def build_timeline(days=30):
     except Exception:
         days = 30
     start_date = (now - dt.timedelta(days=days - 1)).date()
+    # 缓存太久没更新（多半是飞书那几轮 Fail 了）：这几张关键表当场读一次，
+    # 否则本次响应还是旧数据，手动补录的记录又要多等一个刷新周期。
+    stale = [n for n in BOOST_TABLES
+             if not _tcache.get(n) or time.time() - _tcache[n].get('at', 0) > 90]
+    if stale:
+        ths = [threading.Thread(target=_refresh_one, args=(n,)) for n in stale]
+        for t in ths:
+            t.start()
+        for t in ths:
+            t.join()
+    for name in BOOST_TABLES:
+        boost_refresh(name)          # 剩下的交给后台线程，不阻塞这次响应
     ev = []
     for table in TABLE_IDS:
         for x in _table_rows(table):
@@ -975,6 +1005,14 @@ class H(BaseHTTPRequestHandler):
         if path.startswith('/timeline'):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query) if '?' in self.path else {}
             n = (q.get('days') or ['30'])[0]
+            if (q.get('fresh') or ['0'])[0] == '1':
+                # 用户手点刷新：热点表直接读网络，2 路并发，约 5 秒
+                ths = [threading.Thread(target=_refresh_one, args=(n,))
+                       for n in BOOST_TABLES]
+                for t in ths:
+                    t.start()
+                for t in ths:
+                    t.join()
             self._send(build_timeline(n))
             return
         if path.startswith('/settings/reminder'):
@@ -988,7 +1026,8 @@ class H(BaseHTTPRequestHandler):
                     counts[x.get('表')] = counts.get(x.get('表'), 0) + 1
                 op = _open_sleep()
                 self._send({'ok': True, 'rows': len(rs), 'tables': counts,
-                            'cached': sorted(_tcache),
+                            'cache_age': {n: round(time.time() - c['at'])
+                                          for n, c in _tcache.items()},
                             'sleep_open': ({'record_id': op['record_id'],
                                             'start': to_dt(op['记录时间']).strftime('%Y-%m-%d %H:%M')}
                                            if op else None)})

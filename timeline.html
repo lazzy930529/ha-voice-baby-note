@@ -709,7 +709,7 @@ async function load(manual) {
   loading = true;
   statusEl.textContent = manual ? '刷新中…' : '加载中…';
   try {
-    const r = await fetch('/timeline?days=' + days, { cache: 'no-store' });
+    const r = await fetch('/timeline?days=' + days + (manual ? '&fresh=1' : ''), { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     payload = await r.json();
     errEl.hidden = true;
@@ -835,15 +835,18 @@ function renderToday() {
 
   // 最近一次吸奶：母乳 + 双侧的喂奶视同「排空了奶」，同样算作一次吸奶节点，
   // 这样喂完母乳双侧，距上次吸奶的计时会从这次喂奶重新开始。
+  // 手动录入的亲喂经常不填侧别：视为双侧（两侧都吃了），同样算一次吸奶节点
+  const pumpLikeFeed = e => e.kind === '喂奶' && e.milk === '母乳'
+    && (e.side === '双侧' || (e.feed === '亲喂' && !e.side));
   const pumpish = evs
     .filter(e => parse(e.start) && parse(e.start) <= now
-      && (isPump(e) || (e.kind === '喂奶' && e.milk === '母乳' && e.side === '双侧')))
+      && (isPump(e) || pumpLikeFeed(e)))
     .sort((a, b) => parse(a.start) - parse(b.start));
   const lp = pumpish.length ? pumpish[pumpish.length - 1] : null;
   lastPumpAt = lp ? parse(lp.start) : null;
   const lpSub = lp
     ? hhmm(parse(lp.start))
-      + (lp.kind === '喂奶' ? ' · 母乳双侧' : (lp.side ? ' · ' + lp.side : ''))
+      + (lp.kind === '喂奶' ? (lp.side ? ' · 母乳' + lp.side : ' · 母乳亲喂') : (lp.side ? ' · ' + lp.side : ''))
       + (lp.amt ? ' · ' + Math.round(lp.amt) + 'ml' : '')
     : '还没有吸奶记录';
 
