@@ -41,6 +41,11 @@ ENDPOINT = os.environ.get('XZ_ENDPOINT') or XZ.get('endpoint') or ''
 TOKEN = os.environ.get('XZ_TOKEN') or XZ.get('token') or ''
 KEY = (CFG.get('write_key') or '').strip()
 DRY = os.environ.get('XZ_DRY') == '1' or bool(XZ.get('dry'))
+# 播报通路：xiaozhi=小智自己念（默认）；xiaomi=小智闭嘴，所有回复交给小爱念
+SAY_MODE = (os.environ.get('XZ_SAY_MODE') or XZ.get('say_mode') or 'xiaozhi').strip().lower()
+if SAY_MODE not in ('xiaozhi', 'xiaomi'):
+    SAY_MODE = 'xiaozhi'
+SAY_HOURS = (XZ.get('say_hours') or '08:00-21:00')
 
 PROTO = '2025-06-18'
 
@@ -120,6 +125,32 @@ def _raw(args, *parts, subj='宝宝'):
 
 def _fail(spoken, hint=''):
     return {'ok': False, 'spoken': spoken, 'hint': hint or spoken}
+
+
+def _say(text, tries=1):
+    """让小爱念一段话（桥的 /say），失败不抛异常。"""
+    try:
+        return bridge_post('/say', {'text': text}, tries=tries)
+    except Exception as e:
+        log('代播失败', type(e).__name__, str(e)[:100])
+        return {'ok': False, 'error': str(e)[:100]}
+
+
+def speak(args):
+    """一次性让小爱播报（小智）
+    """
+    text = (args.get('text') or '').strip()
+    when = args.get('when')
+    if not text:
+        return _fail('要我说什么？')
+    r = _say(text)
+    if r.get('dedup'):
+        return {'ok': True, 'said': True, 'spoken': '', 'summary': '刚说过，没重复'}
+    if not r.get('ok'):
+        return {'ok': False, 'said': True, 'spoken': '',
+                'summary': r.get('error') or '没播出来',
+                'note': '没播成功，如实说一句没喊出来'}
+    return {'ok': True, 'said': True, 'spoken': '', 'summary': '已让小爱说：' + text}
 
 
 # ---------------- 记录类工具 ----------------
@@ -492,6 +523,17 @@ TOOLS = [
         }
     },
     {
+        'name': 'speak',
+        'description': '让小爱音箱念一句话（一次性播报，不记录数据）。用户说「让小爱说…」「让小爱播报…」「喊一句…」时用。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'text': {'type': 'string', 'description': '要念出来的原话，短句，不要超过 60 字，不要加解释。'},
+            },
+            'required': ['text']
+        }
+    },
+    {
         'name': 'query_last',
         'description': '问「上次喂奶几点」「距上次吸奶多久」「最新体重」时用，返回最近一次的时间和距今多久。',
         'inputSchema': {
@@ -514,6 +556,7 @@ HANDLERS = {
     'record_feed': record_feed, 'record_pump': record_pump, 'record_solid': record_solid,
     'record_diaper': record_diaper, 'record_sleep': record_sleep, 'record_spit': record_spit,
     'record_growth': record_growth, 'query_last': query_last, 'query_today': query_today,
+    'speak': speak,
 }
 
 
@@ -548,7 +591,10 @@ def handle(msg):
             'protocolVersion': params.get('protocolVersion') or PROTO,
             'capabilities': {'tools': {'listChanged': False}},
             'serverInfo': {'name': 'xiaozhi-baby-feeding', 'version': '1.0.0'},
-            'instructions': '宝宝喂养记录工具。调用后只念返回里的 spoken。'}}
+            'instructions': ('宝宝喂养记录工具。调用后只念返回里的 spoken；没有 spoken 就不要说话。'
+                             if SAY_MODE == 'xiaozhi' else
+                             '宝宝喂养记录工具。这个模式下你自己不出声：所有要说的话已经交给小爱播报，'
+                             '工具返回里 spoken 为空，你什么都不要说，也不要调用 speak。')}}
     if method == 'tools/list':
         return {'jsonrpc': '2.0', 'id': mid, 'result': {'tools': TOOLS}}
     if method == 'tools/call':
@@ -563,6 +609,18 @@ def handle(msg):
         except Exception as e:
             log('工具异常', name, type(e).__name__, e)
             res = _fail('没记上，再说一次', str(e)[:120])
+        if SAY_MODE == 'xiaomi' and res.get('spoken') and not res.get('said'):
+            # 小爱代播：原话交给小爱，把 spoken 清空，模型就没有可念的内容
+            r = _say(res['spoken'])
+            res = dict(res)
+            res['via'] = '小爱'
+            res['spoken'] = ''
+            if r.get('ok'):
+                res['note'] = '已由小爱播报，你不要再说一遍'
+            else:
+                res['say_error'] = r.get('error') or '没播出来'
+                res['note'] = '小爱没播成功，你不要说话'
+                log('代播未成功', name, res['say_error'])
         return {'jsonrpc': '2.0', 'id': mid, 'result': {
             'content': [{'type': 'text', 'text': json.dumps(res, ensure_ascii=False)}],
             'isError': False}}

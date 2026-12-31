@@ -88,6 +88,8 @@ HA 解析后经本地桥写进飞书多维表格，写一条：
 
 两套共用一套写入、去重与提醒；`来源` 字段区分「小爱 / 小智」，小智记录不会触发小爱播报。
 
+播报通路可配置（`bridge_config.json` 的 `xiaozhi.say_mode`）：`xiaozhi` = 小智自己念；`xiaomi` = 小智闭嘴、所有回复交小爱播报（`say_hours` 内生效）。任何模式下都能让小智喊一句「让小爱说，……」做一次性播报。
+
 ## 前置条件
 
 ### 硬件
@@ -216,7 +218,7 @@ bash scripts/install-watchdog.sh    # 看门狗：每 2 分钟检查桥和 HA �
 | `feishu_bridge.py` | **本地桥**：HA ↔ 飞书 Base，负责写记录、问答播报、数据回流、时间轴取数 |
 | `timeline.html` | **实时时间轴页面**：桥在 `:8735/` 直接提供，手机/电脑/iPad 都能开 |
 | `diag_feishu_perm.py` | 飞书应用权限自检（逐接口打印 code / msg） |
-| **`xiaozhi_mcp.py`** | **小智版入口**：连小智 MCP 接入点，9 个工具转调本地桥（与小爱并行，不改小爱链路） |
+| **`xiaozhi_mcp.py`** | **小智版入口**：连小智 MCP 接入点，10 个工具转调本地桥（与小爱并行，不改小爱链路） |
 | `xiaozhi_ws.py` | 极简 WebSocket（纯标准库），小智服务与本地假接入点共用 |
 | `scripts/xiaozhi_mock.py` | 假的「小智云端」，本地端到端自检（`initialize → tools/list → 15 条 tools/call`） |
 | `scripts/install-xiaozhi-mac.sh` | 把小智 MCP 服务装成 launchd 常驻 |

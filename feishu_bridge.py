@@ -52,6 +52,7 @@ CFG, CFG_PATH = load_config()
 APP_ID, APP_SECRET = CFG['app_id'], CFG['app_secret']
 BASE_TOKEN, TABLE_ID = CFG['base_token'], CFG['table_id']
 HA = CFG['ha_base']            # http://localhost:8123
+XZ_CFG = CFG.get('xiaozhi') or {}   # 小智那套的播报通路配置（say_mode / say_hours）
 PORT = int(CFG.get('port', 8735))
 # 写接口密钥：配置了以后，非本机来源调 /record、/ask 必须带 X-Bridge-Key 头。
 # 只读的 timeline 页面不受影响，转发出去的链接也写不进数据。
@@ -141,8 +142,10 @@ def ha_webhook(hook, payload):
         req = urllib.request.Request(f'{HA}/api/webhook/{hook}', data=body,
                                      headers={'Content-Type': 'application/json'})
         urllib.request.urlopen(req, timeout=5).read()   # HA 回 200 空体，不解析
+        return True
     except Exception as e:
         print('HA webhook 失败', hook, e, flush=True)
+        return False
 
 
 def announce(payload, hook, data):
@@ -153,6 +156,52 @@ def announce(payload, hook, data):
     if (payload.get('source') or '') == '小智':
         return
     ha_webhook(hook, data)
+
+
+_say_last = {'text': '', 'at': 0.0}
+
+
+def _say_window():
+    """播报时段，配置在 xiaozhi.say_hours（默认 08:00-21:00），支持跨零点。"""
+    rng = (XZ_CFG.get('say_hours') or '08:00-21:00').strip()
+    try:
+        a, b = rng.split('-')[:2]
+        sh, sm = [int(x) for x in a.strip().split(':')[:2]]
+        eh, em = [int(x) for x in b.strip().split(':')[:2]]
+    except Exception:
+        sh, sm, eh, em = 8, 0, 21, 0
+    return f'{sh:02d}:{sm:02d}-{eh:02d}:{em:02d}'
+
+
+def _in_say_window(now=None):
+    now = now or dt.datetime.now()
+    rng = _say_window()
+    a, b = rng.split('-')
+    sh, sm = [int(x) for x in a.split(':')]
+    eh, em = [int(x) for x in b.split(':')]
+    cur = now.hour * 60 + now.minute
+    s, e = sh * 60 + sm, eh * 60 + em
+    return (s <= cur <= e) if s <= e else (cur >= s or cur <= e)
+
+
+def say(text):
+    """让小爱音箱念一段话（小智的嘴）。只负责播报，不写任何数据。"""
+    text = ' '.join(str(text or '').split())          # 去换行和多空格
+    if not text:
+        return {'ok': False, 'error': '空文本，没有播报'}
+    if len(text) > 60:
+        text = text[:60]
+    if not _in_say_window():
+        return {'ok': False, 'skipped': 'quiet-hours',
+                'error': f"静默时段（{_say_window()}），这句没播：{text}"}
+    now = time.time()
+    if text == _say_last['text'] and now - _say_last['at'] < 30:   # 30 秒内同文不重复喊
+        return {'ok': True, 'dedup': True, 'text': text}
+    ok = ha_webhook('xiaozhi_say', {'text': text})
+    if ok:
+        _say_last['text'], _say_last['at'] = text, now
+        print(f'小智代播 → 小爱：{text}', flush=True)
+    return {'ok': bool(ok), 'text': text, 'shown': ok}
 
 
 def _clamp(v, lo, hi, default):
@@ -1074,6 +1123,8 @@ class H(BaseHTTPRequestHandler):
         try:
             if self.path.startswith('/record'):
                 self._send(create(body))
+            elif self.path.startswith('/say'):
+                self._send(say(body.get('text') or ''))
             elif self.path.startswith('/ask'):
                 q = body.get('text', '')
                 ans = answer(q)

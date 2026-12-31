@@ -18,6 +18,8 @@
     "endpoint": "wss://api.xiaozhi.me/mcp/?token=替换成控制台「自定义服务/MCP 接入点」的完整地址",
     "token": "如果 endpoint 里已经带了 token，这里可以留空",
     "bridge": "http://127.0.0.1:8735",
-    "dry": false
+    "dry": false,
+    "say_mode": "xiaozhi",
+    "say_hours": "08:00-21:00"
   }
 }
