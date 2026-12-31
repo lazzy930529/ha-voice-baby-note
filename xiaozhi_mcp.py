@@ -1,0 +1,651 @@
+#!/usr/bin/env python3
+"""小智 MCP 服务：把小智的工具调用转成本地飞书桥的写入 / 查询。
+
+并行存在于「小爱版」旁边：
+- 不改 HA 自动化，小爱那条链路照原样跑
+- 不直接写飞书，所有写入仍走 feishu_bridge.py（唯一个写入者、唯一一份缓存）
+- 小智自己会说话，所以桥里对应的「小爱播报」会被跳过（见 create() 的 _say）
+
+启动：python3 xiaozhi_mcp.py
+试跑：python3 xiaozhi_mcp.py --check
+调一个工具：python3 xiaozhi_mcp.py --tool record_feed --args '{"amount_ml":120}'
+"""
+import datetime as dt
+import json
+import os
+import socket
+import sys
+import time
+import urllib.request
+
+import xiaozhi_ws
+
+def _cfg_path(argv):
+    if '--config' in argv:
+        i = argv.index('--config')
+        if i + 1 < len(argv):
+            return os.path.expanduser(argv[i + 1])
+    return os.environ.get('BRIDGE_CONFIG') or os.path.expanduser('~/ha-baby-test/bridge_config.json')
+
+
+CFG_PATH = _cfg_path(sys.argv)
+try:
+    with open(CFG_PATH) as _f:
+        CFG = json.load(_f)
+except Exception:
+    CFG = {}
+
+XZ = CFG.get('xiaozhi') or {}
+BRIDGE = (os.environ.get('XZ_BRIDGE') or XZ.get('bridge') or 'http://127.0.0.1:8735').rstrip('/')
+ENDPOINT = os.environ.get('XZ_ENDPOINT') or XZ.get('endpoint') or ''
+TOKEN = os.environ.get('XZ_TOKEN') or XZ.get('token') or ''
+KEY = (CFG.get('write_key') or '').strip()
+DRY = os.environ.get('XZ_DRY') == '1' or bool(XZ.get('dry'))
+
+PROTO = '2025-06-18'
+
+
+def log(*a):
+    # 一律写 stderr：stdout 留给协议（官方 mcp_pipe 走 stdio 转发时，stdout 被 print 污染会直接断掉工具发现）
+    print(dt.datetime.now().strftime('%m-%d %H:%M:%S'), *a, file=sys.stderr, flush=True)
+
+
+# ---------------- 与飞书桥通信 ----------------
+
+def _open(path, data=None, timeout=12):
+    url = BRIDGE + path
+    req = urllib.request.Request(url, data=None if data is None else json.dumps(data, ensure_ascii=False).encode(),
+                                 headers={'Content-Type': 'application/json'})
+    if KEY:
+        req.add_header('X-Bridge-Key', KEY)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read() or b'{}')
+
+
+def bridge_get(path):
+    return _open(path)
+
+
+def bridge_post(path, payload, tries=2):
+    last = None
+    for i in range(tries):
+        try:
+            return _open(path, payload)
+        except Exception as e:
+            last = e
+            if i + 1 < tries:
+                time.sleep(0.6)
+    raise last
+
+
+# ---------------- 小工具 ----------------
+
+def _num(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f
+
+
+def _when(minutes_ago):
+    n = 0
+    if minutes_ago is not None:
+        try:
+            n = int(minutes_ago)
+        except (TypeError, ValueError):
+            n = 0
+    n = max(0, min(12 * 60, n))
+    return dt.datetime.now() - dt.timedelta(minutes=n)
+
+
+def _hm(t):
+    return f'{t.hour}点{t.minute:02d}分' if t.minute else f'{t.hour}点'
+
+
+def fmt_mins(n):
+    n = int(n or 0)
+    if n < 60:
+        return f'{n}分钟'
+    h, m = divmod(n, 60)
+    return f'{h}小时{m}分钟' if m else f'{h}小时'
+
+
+def _raw(args, *parts, subj='宝宝'):
+    txt = (args.get('raw_text') or '').strip()
+    bits = ['小智：' + txt] if txt else ['小智：' + subj]
+    bits += [p for p in parts if p]
+    return '，'.join(bits)
+
+
+def _fail(spoken, hint=''):
+    return {'ok': False, 'spoken': spoken, 'hint': hint or spoken}
+
+
+# ---------------- 记录类工具 ----------------
+
+def record_feed(args):
+    ml = _num(args.get('amount_ml'))
+    mins = _num(args.get('minutes'))
+    milk = args.get('milk') if args.get('milk') in ('母乳', '配方奶') else None
+    side = args.get('side') if args.get('side') in ('左', '右', '双侧') else None
+    if ml is not None and not (10 <= ml <= 400):
+        return _fail('这个数对吗？再说一次', '奶量超出 10~400ml 常识范围')
+    if mins is not None and not (1 <= mins <= 120):
+        return _fail('这个数对吗？再说一次', '亲喂时长超出 1~120 分钟')
+    if ml is None and mins is None:
+        return _fail('喂了多少？', '既没有奶量也没有时长')
+    if ml is not None:                      # 有毫升就是瓶喂，别把两个都塞进去
+        mins = None
+    payload = {
+        'kind': '喂奶', 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
+        'source': '小智',
+        'raw': _raw(args, '瓶喂' if ml is not None else '亲喂',
+                    f'{int(ml) if ml is not None and float(ml).is_integer() else ml}毫升' if ml is not None else None,
+                    f'{int(mins)}分钟' if mins is not None else None,
+                    (side + '侧') if side else None, milk),
+    }
+    if milk:
+        payload['milk'] = milk
+    if side:
+        payload['side'] = side
+    if ml is not None:
+        payload['amt'] = ml
+    else:
+        payload['minutes'] = int(mins)
+    if ml is not None:
+        spoken = f'呼呼，记好了，{int(ml)}毫升'
+    elif side and side != '双侧':
+        spoken = f'呼呼，记好了，{side}边{int(mins)}分钟'
+    else:
+        spoken = f'呼呼，记好了，亲喂{int(mins)}分钟'
+    res = _write(payload)
+    if res.get('dry'):
+        return {'ok': True, 'summary': spoken, 'spoken': spoken}
+    if res.get('dedup'):
+        return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
+    if res.get('skipped'):
+        return _fail('喂了多少？', res.get('reason') or '空记录')
+    if not res.get('ok'):
+        return _fail('没记上，再说一次', res.get('error'))
+    if ml is not None:
+        return {'ok': True, 'record_id': res.get('record_id'), 'summary': f'瓶喂 {int(ml)}ml', 'spoken': spoken}
+    if side and side != '双侧':
+        return {'ok': True, 'record_id': res.get('record_id'), 'summary': f'亲喂 {side} {int(mins)}分钟', 'spoken': spoken}
+    return {'ok': True, 'record_id': res.get('record_id'), 'summary': f'亲喂 {int(mins)}分钟', 'spoken': spoken}
+
+
+def record_pump(args):
+    ml = _num(args.get('amount_ml'))
+    side = args.get('side') if args.get('side') in ('左', '右', '双侧') else None
+    mins = _num(args.get('minutes'))
+    if ml is None or not (5 <= ml <= 500):
+        return _fail('吸了多少毫升？', '吸奶必须带 5~500ml 的奶量')
+    payload = {'kind': '吸奶', 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
+               'source': '小智', 'amt': ml,
+               'raw': _raw(args, f'{int(ml) if float(ml).is_integer() else ml}毫升',
+                           (side + '侧') if side else None,
+                           f'{int(mins)}分钟' if mins else None, subj='妈妈')}
+    if side:
+        payload['side'] = side
+    if mins:
+        payload['minutes'] = int(mins)
+    res = _write(payload)
+    if res.get('dedup'):
+        return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
+    if not res.get('ok'):
+        return _fail('没记上，再说一次', res.get('error'))
+    return {'ok': True, 'record_id': res.get('record_id'), 'summary': f'吸奶 {int(ml)}ml',
+            'spoken': f'呼呼，记好了，吸了{int(ml)}毫升'}
+
+
+def record_solid(args):
+    food = (args.get('food') or '').strip()
+    water = _num(args.get('water_ml'))
+    if water is not None and not (1 <= water <= 300):
+        return _fail('这个数对吗？再说一次', '水量超出 1~300ml')
+    if not food and water is None:
+        return _fail('吃了什么？', '既没有食物也没有水量')
+    if water is not None and not food:
+        payload = {'kind': '喝水', 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
+                   'source': '小智', 'amt': water, 'raw': _raw(args, f'{int(water)}毫升水')}
+        res = _write(payload)
+        if res.get('dedup'):
+            return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
+        if not res.get('ok'):
+            return _fail('没记上，再说一次', res.get('error'))
+        return {'ok': True, 'record_id': res.get('record_id'), 'summary': f'喝水 {int(water)}ml',
+                'spoken': f'呼呼，记好了，喝了{int(water)}毫升水'}
+    payload = {'kind': '辅食', 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
+               'source': '小智', 'raw': _raw(args, food, f'{int(water)}毫升水' if water else None)}
+    if water:
+        payload['amt'] = water
+    res = _write(payload)
+    if res.get('dedup'):
+        return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
+    if not res.get('ok'):
+        return _fail('没记上，再说一次', res.get('error'))
+    return {'ok': True, 'record_id': res.get('record_id'), 'summary': f'辅食 {food}',
+            'spoken': '呼呼，记好了，辅食' + (food or '')}
+
+
+def record_diaper(args):
+    t = (args.get('type') or '').strip()
+    if t not in ('尿尿', '便便', '混合'):
+        return _fail('尿了还是拉了？', 'type 只能是 尿尿/便便/混合')
+    kind = '尿尿' if t == '尿尿' else '便便'
+    payload = {'kind': kind, 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
+               'source': '小智', 'raw': _raw(args, '尿和便' if t == '混合' else t)}
+    res = _write(payload)
+    if res.get('dedup'):
+        return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
+    if not res.get('ok'):
+        return _fail('没记上，再说一次', res.get('error'))
+    return {'ok': True, 'record_id': res.get('record_id'), 'summary': t,
+            'spoken': f'呼呼，记好了，{kind}'}
+
+
+def record_spit(args):
+    payload = {'kind': '吐奶', 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
+               'source': '小智', 'raw': _raw(args, '吐奶')}
+    res = _write(payload)
+    if res.get('dedup'):
+        return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
+    if not res.get('ok'):
+        return _fail('没记上，再说一次', res.get('error'))
+    return {'ok': True, 'record_id': res.get('record_id'), 'summary': '吐奶', 'spoken': '呼呼，记好了，吐奶'}
+
+
+def record_sleep(args):
+    act = (args.get('action') or '').strip()
+    mins = _num(args.get('minutes'))
+    when = _when(args.get('minutes_ago') or mins)
+    # 报了「睡了40分钟」：结束点是现在，开始点是 40 分钟前，让桥回溯
+    if act not in ('start', 'end', 'sleep', 'wake'):
+        return _fail('睡了还是醒了？', 'action 只能是 start/end')
+    if act in ('start', 'sleep') and mins:
+        payload = {'kind': '睡眠', 'time': dt.datetime.now().strftime('%Y-%m-%d %H:%M'),
+                   'source': '小智', 'minutes': int(mins), 'raw': _raw(args, f'睡了{int(mins)}分钟')}
+        res = _write(payload)
+        if res.get('dedup'):
+            return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
+        if not res.get('ok'):
+            return _fail('没记上，再说一次', res.get('error'))
+        return {'ok': True, 'record_id': res.get('record_id'), 'summary': f'睡眠 {int(mins)}分钟',
+                'spoken': f'呼呼，记好了，睡了{fmt_mins(mins)}'}
+    if act in ('start', 'sleep'):
+        payload = {'kind': '睡眠', 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
+                   'source': '小智', 'raw': _raw(args, '睡了')}
+        res = _write(payload)
+        if not res.get('ok'):
+            return _fail('没记上，再说一次', res.get('error'))
+        return {'ok': True, 'record_id': res.get('record_id'), 'summary': '入睡',
+                'spoken': '呼呼，记好了，开始计时'}
+    payload = {'kind': '醒来', 'time': when.strftime('%Y-%m-%d %H:%M'),
+               'source': '小智', 'raw': _raw(args, '醒了')}
+    res = _write(payload)
+    if res.get('dry'):
+        return {'ok': True, 'spoken': '呼呼，记好了'}
+    if not res.get('ok'):
+        return _fail('没记上，再说一次', res.get('error'))
+    if not res.get('closed'):
+        return _fail('刚才没在睡', res.get('reason') or '没有未闭合的睡眠')
+    return {'ok': True, 'record_id': res.get('record_id'), 'summary': f'醒来，睡了{fmt_mins(res.get("minutes"))}',
+            'spoken': f'呼呼，记好了，睡了{fmt_mins(res.get("minutes"))}'}
+
+
+def record_growth(args):
+    t = (args.get('type') or '').strip()
+    v = _num(args.get('value'))
+    rule = {'体温': (34, 42, '℃', 1), '体重': (0.5, 30, 'kg', 2), '身高': (30, 120, 'cm', 1)}
+    if t not in rule:
+        return _fail('体温、体重还是身高？', 'type 只能是 体温/体重/身高')
+    lo, hi, unit, prec = rule[t]
+    if v is None or not (lo <= v <= hi):
+        return _fail('这个数对吗？再说一次', f'{t} 超出 {lo}~{hi}{unit}')
+    payload = {'kind': t, 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
+               'source': '小智', 'value': v, 'raw': _raw(args, f'{t}{v}{unit}')}
+    res = _write(payload)
+    if res.get('dedup'):
+        return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
+    if not res.get('ok'):
+        return _fail('没记上，再说一次', res.get('error'))
+    talk = {'体温': f'呼呼，记好了，{v}度', '体重': f'呼呼，记好了，{v}公斤', '身高': f'呼呼，记好了，{v}厘米'}[t]
+    return {'ok': True, 'record_id': res.get('record_id'), 'summary': f'{t} {v}{unit}', 'spoken': talk}
+
+
+# ---------------- 查询类工具 ----------------
+
+KIND_LABEL = {'喂奶': '喂奶', '吸奶': '吸奶', '尿尿': '尿尿', '便便': '便便',
+              '吐奶': '吐奶', '睡眠': '睡眠', '体温': '体温', '体重': '体重', '身高': '身高'}
+
+
+def _events(days=3):
+    try:
+        d = bridge_get(f'/timeline?days={days}')
+    except Exception as e:
+        log('取时间轴失败', e)
+        return None
+    return d.get('events') or []
+
+
+def query_last(args):
+    kind = (args.get('kind') or '喂奶').strip()
+    if kind not in KIND_LABEL:
+        return _fail('问的是哪一项？', f'kind 只能是 {"/".join(KIND_LABEL)}')
+    ev = _events(3)
+    if ev is None:
+        return _fail('连不上记录，稍后再看')
+    ev = [e for e in ev if e.get('kind') == kind]
+    if not ev:
+        return {'ok': True, 'found': False, 'spoken': f'最近三天没有{kind}记录'}
+    e = ev[-1]
+    t = dt.datetime.fromisoformat(e['start'])
+    gap = int((dt.datetime.now() - t).total_seconds() // 60)
+    extra = ''
+    if e.get('amt'):
+        extra = f'{int(e["amt"])}毫升'
+    elif e.get('minutes'):
+        extra = fmt_mins(e['minutes'])
+    elif e.get('value'):
+        extra = f'{e["value"]}'
+    if kind == '喂奶' and e.get('feed'):
+        extra = e['feed'] + (('，' + extra) if extra else '')
+    spoken = f'上次{kind}是{_hm(t)}，{fmt_mins(max(gap, 0))}前'
+    if extra:
+        spoken += '，' + extra
+    return {'ok': True, 'found': True, 'at': e['start'], 'summary': spoken, 'spoken': spoken}
+
+
+def query_today(args):
+    ev = _events(1)
+    if ev is None:
+        return _fail('连不上记录，稍后再看')
+    today = dt.date.today().isoformat()
+    ev = [e for e in ev if str(e.get('start', ''))[:10] == today]
+    feeds = [e for e in ev if e.get('kind') == '喂奶']
+    bottle = [e for e in feeds if e.get('feed') == '瓶喂' or e.get('amt')]
+    nurse = [e for e in feeds if e.get('feed') == '亲喂']
+    ml = int(sum(float(e.get('amt') or 0) for e in bottle))
+    pumps = [e for e in ev if e.get('kind') == '吸奶']
+    pml = int(sum(float(e.get('amt') or 0) for e in pumps))
+    if not feeds:
+        spoken = '今天还没记喂奶'
+        if pumps:
+            spoken += f'，吸奶{len(pumps)}次{pml}毫升'
+        return {'ok': True, 'spoken': spoken}
+    spoken = f'今天喂了{len(feeds)}次'
+    if bottle:
+        spoken += f'，瓶喂{len(bottle)}次{ml}毫升'
+    if nurse:
+        spoken += f'，亲喂{len(nurse)}次'
+    if pumps:
+        spoken += f'；吸奶{len(pumps)}次{pml}毫升'
+    return {'ok': True, 'spoken': spoken,
+            'summary': {'feeds': len(feeds), 'bottle': len(bottle), 'ml': ml, 'nurse': len(nurse),
+                        'pump_n': len(pumps), 'pump_ml': pml}}
+
+
+# ---------------- 工具表 ----------------
+
+TOOLS = [
+    {
+        'name': 'record_feed',
+        'description': '记录宝宝的一次喂奶（喝奶、吃奶、瓶喂、亲喂、母乳、奶粉）。瓶喂给 amount_ml，亲喂给 minutes。'
+                       '同一句只调一次。妈妈吸奶不要用这个，用 record_pump。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'mode': {'type': 'string', 'enum': ['瓶喂', '亲喂'],
+                         'description': '说了毫升就是瓶喂，说了分钟或哪一侧就是亲喂。没说明就别填。'},
+                'milk': {'type': 'string', 'enum': ['母乳', '配方奶'],
+                         'description': '母乳/挤的奶/亲喂算母乳；奶粉/配方奶算配方奶。没说就别填。'},
+                'amount_ml': {'type': 'number', 'description': '瓶喂毫升数，只填数字，中文数字要换算（一百二→120）。'},
+                'minutes': {'type': 'integer', 'description': '亲喂时长（分钟），只填数字。'},
+                'side': {'type': 'string', 'enum': ['左', '右', '双侧'], 'description': '亲喂哪一侧，说了才填。'},
+                'minutes_ago': {'type': 'integer', 'description': '多少分钟前；说「刚才」填 3，「半小时前」填 30。没说就不填。'},
+                'raw_text': {'type': 'string', 'description': '用户的原话，原样放进来，便于核对。'}
+            },
+            'required': []
+        }
+    },
+    {
+        'name': 'record_pump',
+        'description': '记录妈妈吸奶/泵奶/挤奶的量（不是宝宝吃奶）。必须给 amount_ml。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'amount_ml': {'type': 'number', 'description': '吸出的毫升数。'},
+                'side': {'type': 'string', 'enum': ['左', '右', '双侧'], 'description': '哪一侧，说了才填。'},
+                'minutes': {'type': 'integer', 'description': '吸了多久（分钟），说了才填。'},
+                'minutes_ago': {'type': 'integer', 'description': '多少分钟前。'},
+                'raw_text': {'type': 'string', 'description': '用户原话。'}
+            },
+            'required': ['amount_ml']
+        }
+    },
+    {
+        'name': 'record_solid',
+        'description': '记录辅食或喝水。说吃了什么就给 food，说喝了多少水就给 water_ml。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'food': {'type': 'string', 'description': '食物名，如 米粉、粥、果泥、南瓜泥。'},
+                'water_ml': {'type': 'number', 'description': '喝水毫升数。'},
+                'minutes_ago': {'type': 'integer', 'description': '多少分钟前。'},
+                'raw_text': {'type': 'string', 'description': '用户原话。'}
+            },
+            'required': []
+        }
+    },
+    {
+        'name': 'record_diaper',
+        'description': '记录尿尿或便便（换尿布、拉臭臭）。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'type': {'type': 'string', 'enum': ['尿尿', '便便', '混合'], 'description': '只有尿=尿尿，只有便=便便，都有=混合。'},
+                'minutes_ago': {'type': 'integer', 'description': '多少分钟前。'},
+                'raw_text': {'type': 'string', 'description': '用户原话。'}
+            },
+            'required': ['type']
+        }
+    },
+    {
+        'name': 'record_sleep',
+        'description': '记录睡觉。说「睡了」用 action=start；说「醒了」用 action=end；直接说「睡了40分钟」用 action=start 加 minutes。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'action': {'type': 'string', 'enum': ['start', 'end'], 'description': 'start=开始睡，end=醒了。'},
+                'minutes': {'type': 'integer', 'description': '已经睡了多少分钟（说时长时给）。'},
+                'minutes_ago': {'type': 'integer', 'description': '多少分钟前（醒了但过了一会儿才说）。'},
+                'raw_text': {'type': 'string', 'description': '用户原话。'}
+            },
+            'required': ['action']
+        }
+    },
+    {
+        'name': 'record_spit',
+        'description': '记录吐奶、溢奶、喷奶。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'minutes_ago': {'type': 'integer', 'description': '多少分钟前。'},
+                'raw_text': {'type': 'string', 'description': '用户原话。'}
+            },
+            'required': []
+        }
+    },
+    {
+        'name': 'record_growth',
+        'description': '记录体温、体重、身高。体温单位 ℃，体重 kg，身高 cm。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'type': {'type': 'string', 'enum': ['体温', '体重', '身高']},
+                'value': {'type': 'number', 'description': '数值。斤要换算成公斤（12斤→6）。'},
+                'minutes_ago': {'type': 'integer', 'description': '多少分钟前。'},
+                'raw_text': {'type': 'string', 'description': '用户原话。'}
+            },
+            'required': ['type', 'value']
+        }
+    },
+    {
+        'name': 'query_last',
+        'description': '问「上次喂奶几点」「距上次吸奶多久」「最新体重」时用，返回最近一次的时间和距今多久。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'kind': {'type': 'string', 'enum': ['喂奶', '吸奶', '尿尿', '便便', '吐奶', '睡眠', '体温', '体重', '身高'],
+                         'description': '问的是哪一项，默认喂奶。'}
+            },
+            'required': []
+        }
+    },
+    {
+        'name': 'query_today',
+        'description': '问「今天喂了几次」「今天总共喂了多少毫升」「今天吸了多少奶」时用。',
+        'inputSchema': {'type': 'object', 'properties': {}, 'required': []}
+    },
+]
+
+HANDLERS = {
+    'record_feed': record_feed, 'record_pump': record_pump, 'record_solid': record_solid,
+    'record_diaper': record_diaper, 'record_sleep': record_sleep, 'record_spit': record_spit,
+    'record_growth': record_growth, 'query_last': query_last, 'query_today': query_today,
+}
+
+
+def _write(payload):
+    """统一的写入口：dry 模式只记日志，不落库。"""
+    if DRY:
+        log('DRY', json.dumps(payload, ensure_ascii=False))
+        return {'ok': True, 'dry': True}
+    try:
+        res = bridge_post('/record', payload)
+    except Exception as e:
+        log('写桥失败', type(e).__name__, e)
+        return {'ok': False, 'error': str(e)[:120]}
+    log('写', payload.get('kind'), payload.get('amt') or payload.get('minutes') or payload.get('value') or '',
+        '→', res.get('ok'), 'dedup' if res.get('dedup') else '')
+    return res
+
+
+# ---------------- MCP 协议 ----------------
+
+def handle(msg):
+    mid = msg.get('id')
+    method = msg.get('method') or ''
+    params = msg.get('params') or {}
+
+    if method in ('notifications/initialized', 'notifications/cancelled'):
+        return None
+    if method.startswith('notifications/'):
+        return None
+    if method == 'initialize':
+        return {'jsonrpc': '2.0', 'id': mid, 'result': {
+            'protocolVersion': params.get('protocolVersion') or PROTO,
+            'capabilities': {'tools': {'listChanged': False}},
+            'serverInfo': {'name': 'xiaozhi-baby-feeding', 'version': '1.0.0'},
+            'instructions': '宝宝喂养记录工具。调用后只念返回里的 spoken。'}}
+    if method == 'tools/list':
+        return {'jsonrpc': '2.0', 'id': mid, 'result': {'tools': TOOLS}}
+    if method == 'tools/call':
+        name = params.get('name')
+        args = params.get('arguments') or {}
+        fn = HANDLERS.get(name)
+        if not fn:
+            return {'jsonrpc': '2.0', 'id': mid,
+                    'error': {'code': -32601, 'message': f'没有这个工具：{name}'}}
+        try:
+            res = fn(args)
+        except Exception as e:
+            log('工具异常', name, type(e).__name__, e)
+            res = _fail('没记上，再说一次', str(e)[:120])
+        return {'jsonrpc': '2.0', 'id': mid, 'result': {
+            'content': [{'type': 'text', 'text': json.dumps(res, ensure_ascii=False)}],
+            'isError': False}}
+    if method == 'ping':
+        return {'jsonrpc': '2.0', 'id': mid, 'result': {}}
+    # 只声明 tools 能力，下面几个仍给空结果：个别客户端不看 capabilities 就调，回 -32601 会卡住初始化
+    if method == 'prompts/list':
+        return {'jsonrpc': '2.0', 'id': mid, 'result': {'prompts': []}}
+    if method in ('resources/list',):
+        return {'jsonrpc': '2.0', 'id': mid, 'result': {'resources': []}}
+    if method in ('resources/templates/list',):
+        return {'jsonrpc': '2.0', 'id': mid, 'result': {'resourceTemplates': []}}
+    if method == 'logging/setLevel':
+        return {'jsonrpc': '2.0', 'id': mid, 'result': {}}
+    return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': 'method not found: ' + method}}
+
+
+def serve():
+    if not ENDPOINT:
+        log('没有配置小智接入点（bridge_config.json → xiaozhi.endpoint），先按 --check 看缺什么')
+        return 2
+    url = ENDPOINT
+    if TOKEN and 'token=' not in url:
+        url += ('&' if '?' in url else '?') + 'token=' + TOKEN
+    wait = 3
+    while True:
+        try:
+            ws = xiaozhi_ws.WS.connect(url, timeout=15, log=log)
+            log('已连上小智接入点，等工具调用' + ('（DRY）' if DRY else ''))
+            wait = 3
+            ws.sock.settimeout(45)
+            while True:
+                try:
+                    raw = ws.recv()
+                except (TimeoutError, socket.timeout):      # 空闲：发个 ping 保活
+                    ws.ping()
+                    continue
+                if raw is None:
+                    log('对端关闭连接')
+                    break
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    log('收到非 JSON 帧，忽略', raw[:120])
+                    continue
+                _m = msg.get('method') or ('result' if 'result' in msg else 'msg')
+                if _m == 'tools/call':      # 把工具名和参数打出来，事后能核对云端到底传了什么
+                    _p = msg.get('params') or {}
+                    log('← call', _p.get('name'), json.dumps(_p.get('arguments') or {}, ensure_ascii=False)[:160])
+                else:
+                    log('←', _m)
+                reply = handle(msg)
+                if reply:
+                    # 带尾换行：官方 mcp_pipe 是把 stdio 的一整行转成 WS 帧，云端按行切更稳
+                    ws.send(json.dumps(reply, ensure_ascii=False) + '\n')
+        except Exception as e:
+            log('连接断开：', type(e).__name__, str(e)[:120], f'{wait}s 后重连')
+            time.sleep(wait)
+            wait = min(wait * 2, 60)
+
+
+def check():
+    print('配置文件：', CFG_PATH, '（存在）' if CFG else '（不存在）')
+    print('接入点：', (ENDPOINT[:40] + '…') if ENDPOINT else '（空，需要填 xiaozhi.endpoint）')
+    print('桥地址：', BRIDGE)
+    print('DRY：', DRY)
+    try:
+        h = bridge_get('/health')
+        print('桥健康：', json.dumps(h, ensure_ascii=False)[:200])
+    except Exception as e:
+        print('桥不可达：', type(e).__name__, e)
+    print('工具：', ', '.join(t['name'] for t in TOOLS))
+
+
+if __name__ == '__main__':
+    if '--check' in sys.argv:
+        check()
+    elif '--tool' in sys.argv:
+        i = sys.argv.index('--tool')
+        name = sys.argv[i + 1]
+        args = {}
+        if '--args' in sys.argv:
+            args = json.loads(sys.argv[sys.argv.index('--args') + 1])
+        print(json.dumps(HANDLERS[name](args), ensure_ascii=False, indent=1))
+    else:
+        sys.exit(serve())

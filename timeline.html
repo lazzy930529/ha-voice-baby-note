@@ -460,10 +460,19 @@
   body.night .segmini button.on { background: #1b2a22; color: #9fd8b6; }
   body.night .pop .pophint { color: #74817a; }
   body.night .pop h4.mt { border-top-color: rgba(150, 200, 172, .16); }
-  /* ---------- 小爱指令面板 ---------- */
+  /* ---------- 指令面板（小智 / 小爱 切换） ---------- */
   .cmd-panel { width: min(720px, 100%); }
+  .cmd-tabs { display: flex; gap: 5px; }
+  .cmd-tabs button {
+    margin-left: 0; border: 1px solid var(--line); background: transparent; color: var(--muted);
+    font: inherit; font-size: 11.5px; line-height: 1.5; padding: 1px 10px; border-radius: 999px; cursor: pointer;
+  }
+  .cmd-tabs button.on { background: rgba(60, 110, 85, .10); color: #26302b; border-color: rgba(60, 110, 85, .28); }
+  body.night .cmd-tabs button { border-color: #2b3631; color: #8a978f; }
+  body.night .cmd-tabs button.on { background: rgba(166, 216, 189, .12); color: #dbe6e0; border-color: rgba(166, 216, 189, .32); }
   .cmd-body { overflow: auto; -webkit-overflow-scrolling: touch; padding: 2px 16px 14px; }
   .cmd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; align-items: start; }
+  .cmd-grid[hidden] { display: none; }   /* hidden 属性会被上面的 display:grid 盖掉 */
   .cgroup { padding: 11px 0 3px; }
   .cgroup h5 { margin: 0 0 3px; font-size: 11.5px; font-weight: 600; color: #26302b;
                display: flex; align-items: center; gap: 6px; letter-spacing: .2px; }
@@ -527,7 +536,7 @@
     <span class="pill" id="zoompill" hidden></span>
     <span class="pill" id="openpill" hidden></span>
     <button class="btn iconbtn" id="detailBtn" title="明细数据" aria-label="明细数据"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></button>
-    <button class="btn iconbtn" id="cmdBtn" title="小爱指令" aria-label="小爱指令"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg></button>
+    <button class="btn iconbtn" id="cmdBtn" title="语音指令" aria-label="语音指令"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg></button>
     <button class="btn iconbtn" id="refresh" title="刷新" aria-label="刷新">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -617,12 +626,13 @@
   </div>
 </div>
 <div class="dtl" id="cmd" hidden>
-  <div class="dtl-panel cmd-panel" role="dialog" aria-modal="true" aria-label="小爱喂养指令">
+  <div class="dtl-panel cmd-panel" role="dialog" aria-modal="true" aria-label="语音喂养指令">
     <div class="dtl-head">
-      <b>小爱指令</b>
+      <b>指令</b>
+      <div class="cmd-tabs" id="cmdTabs"><button class="cmd-tab on" data-k="xz">小智</button><button class="cmd-tab" data-k="xa">小爱</button></div>
       <button class="btn iconbtn" id="cmdClose" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
-    <div class="cmd-body"><div class="cmd-grid" id="cmdGrid"></div></div>
+    <div class="cmd-body"><div class="cmd-grid" id="cmdGridXz"></div><div class="cmd-grid" id="cmdGrid" hidden></div></div>
   </div>
 </div>
 <footer>数据来自飞书 Base · 默认 30 秒自动刷新（齿轮里可改） · 双指缩放 / 拖动平移 / 双击复位</footer>
@@ -2096,12 +2106,69 @@ const CMDS = [
     ['今天总共吸了多少奶', '次数 + 总量']
   ] }
 ];
+// ---------- 小智指令（对话式，不用带「宝宝」，按类列出） ----------
+const CMDS_XZ = [
+  { t: '喂奶 · 瓶喂', c: '#fbe5b6', rows: [
+    ['喝了120毫升', '瓶喂 120ml'],
+    ['瓶喂一百五，配方奶', '瓶喂 150ml 配方奶'],
+    ['刚才喂了90', '90ml · 补记']
+  ] },
+  { t: '喂奶 · 亲喂', c: '#f2c98a', rows: [
+    ['亲喂15分钟，左边', '亲喂 左 15分钟'],
+    ['喂了二十分钟，两边', '亲喂 双侧 20分钟'],
+    ['亲喂10分钟', '亲喂 10分钟']
+  ] },
+  { t: '吸奶（妈妈）', c: '#8f63cf', rows: [
+    ['我吸了100毫升，右边', '吸奶 100ml 右'],
+    ['吸奶一百二，十五分钟', '120ml 15分钟'],
+    ['刚泵了90', '吸奶 90ml']
+  ] },
+  { t: '辅食 & 喝水', c: '#cbb26b', rows: [
+    ['吃了米粉', '辅食 米粉'],
+    ['吃了半碗粥', '辅食 粥'],
+    ['喝了50毫升水', '喝水 50ml']
+  ] },
+  { t: '排泄', c: '#6b4220', rows: [
+    ['尿了', '尿尿'],
+    ['拉臭臭了', '便便'],
+    ['又尿又拉', '便便 + 尿']
+  ] },
+  { t: '睡眠', c: '#a6d8bd', rows: [
+    ['睡了', '开始计时'],
+    ['醒了', '结束时间 + 时长'],
+    ['睡了40分钟', '40分钟']
+  ] },
+  { t: '生长', c: '#6f95bd', rows: [
+    ['体温36度8', '36.8℃'],
+    ['体重3.38公斤', '3.38kg'],
+    ['身高60厘米', '60cm']
+  ] },
+  { t: '补记时间', c: '#9aa69f', rows: [
+    ['半小时前喂了60', '30 分钟前 60ml'],
+    ['刚才泵了90', '3 分钟前 90ml']
+  ] },
+  { t: '问她', c: '#2c6b47', rows: [
+    ['上次喂奶几点', '时间 + 距今'],
+    ['今天喂了几次', '次数 + 分方式'],
+    ['今天吸了多少', '次数 + 总量']
+  ] }
+];
+
 const cmdEl = document.getElementById('cmd');
 const cmdGrid = document.getElementById('cmdGrid');
+const cmdGridXz = document.getElementById('cmdGridXz');
 let cmdBuilt = false;
+function gridHtml(list) {
+  return list.map(g =>
+    '<div class="cgroup"><h5><i style="background:' + g.c + '"></i>' + g.t + '</h5>'
+    + g.rows.map(r => '<div class="crow"><span class="cs">' + r[0] + '</span>'
+        + '<span class="cr">' + r[1] + '</span></div>').join('')
+    + '</div>').join('');
+}
 function buildCmds() {
   if (cmdBuilt) return;
   cmdBuilt = true;
+  cmdGridXz.innerHTML = gridHtml(CMDS_XZ);
   cmdGrid.innerHTML = CMDS.map(g =>
     '<div class="cgroup"><h5><i style="background:' + g.c + '"></i>' + g.t + '</h5>'
     + g.rows.map(r => '<div class="crow"><span class="cs">' + r[0] + '</span>'
@@ -2110,6 +2177,14 @@ function buildCmds() {
 }
 document.getElementById('cmdBtn').addEventListener('click', () => { buildCmds(); cmdEl.hidden = false; });
 document.getElementById('cmdClose').addEventListener('click', () => { cmdEl.hidden = true; });
+document.getElementById('cmdTabs').addEventListener('click', e => {
+  const b = e.target.closest('.cmd-tab');
+  if (!b) return;
+  const xz = b.dataset.k === 'xz';
+  cmdGridXz.hidden = !xz;
+  cmdGrid.hidden = xz;
+  document.querySelectorAll('#cmdTabs .cmd-tab').forEach(x => x.classList.toggle('on', x === b));
+});
 cmdEl.addEventListener('click', e => { if (e.target === cmdEl) cmdEl.hidden = true; });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !cmdEl.hidden) cmdEl.hidden = true; });
 

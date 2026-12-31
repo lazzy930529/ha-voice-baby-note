@@ -145,6 +145,16 @@ def ha_webhook(hook, payload):
         print('HA webhook 失败', hook, e, flush=True)
 
 
+def announce(payload, hook, data):
+    """让小爱播报。来源是「小智」时跳过 —— 小智自己会念，别让两个音箱同时说话。
+
+    只挡「播报」；baby_feishu_record 这类回灌基准仍然照发，提醒计时才不受影响。
+    """
+    if (payload.get('source') or '') == '小智':
+        return
+    ha_webhook(hook, data)
+
+
 def _clamp(v, lo, hi, default):
     try:
         v = type(default)(v)
@@ -415,12 +425,12 @@ def close_sleep(payload):
     if mins <= 0:
         return {'ok': False, 'closed': False, 'error': '醒来时间早于入睡时间，没改'}
     if mins > SLEEP_MAX_MIN:
-        ha_webhook('baby_warn', {'text': '宝宝这一段睡得有点久，是不是忘了说醒来？这次先不自动算，你看一下记录。'})
+        announce(payload, 'baby_warn', {'text': '宝宝这一段睡得有点久，是不是忘了说醒来？这次先不自动算，你看一下记录。'})
         return {'ok': True, 'closed': False, 'reason': f'跨度 {mins} 分钟，超过上限，未闭合'}
     if not _put_sleep_end(op, end):
-        ha_webhook('baby_warn', {'text': '这次睡眠时长没算上，请再说一遍「宝宝醒了」。'})
+        announce(payload, 'baby_warn', {'text': '这次睡眠时长没算上，请再说一遍「宝宝醒了」。'})
         return {'ok': False, 'error': '补结束时间失败'}
-    ha_webhook('baby_answer', {'text': f'宝宝醒了，这次睡了{fmt_mins(mins)}。'})
+    announce(payload, 'baby_answer', {'text': f'宝宝醒了，这次睡了{fmt_mins(mins)}。'})
     print(f'睡眠闭合 {op["record_id"]} {fmt_mins(mins)}', flush=True)
     return {'ok': True, 'closed': True, 'minutes': mins, 'record_id': op['record_id']}
 
@@ -578,7 +588,8 @@ def create(payload):
     if kind == '睡眠' and payload.get('minutes'):
         when_dt = end_dt - dt.timedelta(minutes=int(payload['minutes']))   # 直接报了时长，回溯成完整一段
     when_norm = when_dt.strftime('%Y-%m-%d %H:%M')
-    f = {'记录时间': to_ms(when_dt), '类型': kind, '原话': payload.get('raw', ''), '来源': '小爱'}
+    source = (payload.get('source') or '小爱').strip() or '小爱'
+    f = {'记录时间': to_ms(when_dt), '类型': kind, '原话': payload.get('raw', ''), '来源': source}
     if kind == '睡眠' and payload.get('minutes'):
         f['结束时间'] = to_ms(end_dt)
     if payload.get('amt'):
@@ -668,7 +679,7 @@ def create(payload):
                     item[k] = f.get(k)
                 _tcache.setdefault(tname, {'rows': [], 'at': time.time()})['rows'].append(item)
                 ha_webhook('baby_feishu_record', {'type': kind, 'time': when_dt.strftime('%Y-%m-%d %H:%M')})
-                ha_webhook('baby_ok', {'type': kind, 'time': when_norm})   # 只有真写成功了才出声确认
+                announce(payload, 'baby_ok', {'type': kind, 'time': when_norm})   # 只有真写成功了才出声确认
                 res = {'ok': True, 'record_id': rec.get('record_id'),
                        'table': tname, 'attempt': attempt}
                 if kind in ('喂奶', '辅食'):
@@ -681,7 +692,7 @@ def create(payload):
         except Exception as e:
             last_err = str(e)
         time.sleep(0.6 * (attempt + 1))
-    ha_webhook('baby_warn', {'text': f'这次没记上：{kind} {when_dt:%Y-%m-%d %H:%M}。请再说一遍。'})
+    announce(payload, 'baby_warn', {'text': f'这次没记上：{kind} {when_dt:%Y-%m-%d %H:%M}。请再说一遍。'})
     return {'ok': False, 'error': str(last_err)[:200]}
 
 
