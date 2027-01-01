@@ -13,6 +13,7 @@
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import socket
 import sys
@@ -253,7 +254,9 @@ def record_feed(args):
         spoken = f'呼呼，记好了，{side}边{int(mins)}分钟'
     else:
         spoken = f'呼呼，记好了，亲喂{int(mins)}分钟'
-    res = _write(payload)
+    res = _write(payload, args)
+    if res.get('need_confirm'):
+        return {'ok': True, 'need_confirm': True, 'recorded': False, 'spoken': res.get('spoken'), 'note': res.get('note')}
     if res.get('dry'):
         return {'ok': True, 'summary': spoken, 'spoken': spoken}
     if res.get('dedup'):
@@ -284,7 +287,9 @@ def record_pump(args):
         payload['side'] = side
     if mins:
         payload['minutes'] = int(mins)
-    res = _write(payload)
+    res = _write(payload, args)
+    if res.get('need_confirm'):
+        return {'ok': True, 'need_confirm': True, 'recorded': False, 'spoken': res.get('spoken'), 'note': res.get('note')}
     if res.get('dedup'):
         return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
     if not res.get('ok'):
@@ -303,7 +308,9 @@ def record_solid(args):
     if water is not None and not food:
         payload = {'kind': '喝水', 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
                    'source': '小智', 'amt': water, 'raw': _raw(args, f'{int(water)}毫升水')}
-        res = _write(payload)
+        res = _write(payload, args)
+        if res.get('need_confirm'):
+            return {'ok': True, 'need_confirm': True, 'recorded': False, 'spoken': res.get('spoken'), 'note': res.get('note')}
         if res.get('dedup'):
             return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
         if not res.get('ok'):
@@ -314,7 +321,9 @@ def record_solid(args):
                'source': '小智', 'raw': _raw(args, food, f'{int(water)}毫升水' if water else None)}
     if water:
         payload['amt'] = water
-    res = _write(payload)
+    res = _write(payload, args)
+    if res.get('need_confirm'):
+        return {'ok': True, 'need_confirm': True, 'recorded': False, 'spoken': res.get('spoken'), 'note': res.get('note')}
     if res.get('dedup'):
         return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
     if not res.get('ok'):
@@ -330,7 +339,9 @@ def record_diaper(args):
     kind = '尿尿' if t == '尿尿' else '便便'
     payload = {'kind': kind, 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
                'source': '小智', 'raw': _raw(args, '尿和便' if t == '混合' else t)}
-    res = _write(payload)
+    res = _write(payload, args)
+    if res.get('need_confirm'):
+        return {'ok': True, 'need_confirm': True, 'recorded': False, 'spoken': res.get('spoken'), 'note': res.get('note')}
     if res.get('dedup'):
         return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
     if not res.get('ok'):
@@ -342,7 +353,9 @@ def record_diaper(args):
 def record_spit(args):
     payload = {'kind': '吐奶', 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
                'source': '小智', 'raw': _raw(args, '吐奶')}
-    res = _write(payload)
+    res = _write(payload, args)
+    if res.get('need_confirm'):
+        return {'ok': True, 'need_confirm': True, 'recorded': False, 'spoken': res.get('spoken'), 'note': res.get('note')}
     if res.get('dedup'):
         return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
     if not res.get('ok'):
@@ -360,7 +373,9 @@ def record_sleep(args):
     if act in ('start', 'sleep') and mins:
         payload = {'kind': '睡眠', 'time': dt.datetime.now().strftime('%Y-%m-%d %H:%M'),
                    'source': '小智', 'minutes': int(mins), 'raw': _raw(args, f'睡了{int(mins)}分钟')}
-        res = _write(payload)
+        res = _write(payload, args)
+        if res.get('need_confirm'):
+            return {'ok': True, 'need_confirm': True, 'recorded': False, 'spoken': res.get('spoken'), 'note': res.get('note')}
         if res.get('dedup'):
             return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
         if not res.get('ok'):
@@ -370,14 +385,18 @@ def record_sleep(args):
     if act in ('start', 'sleep'):
         payload = {'kind': '睡眠', 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
                    'source': '小智', 'raw': _raw(args, '睡了')}
-        res = _write(payload)
+        res = _write(payload, args)
+        if res.get('need_confirm'):
+            return {'ok': True, 'need_confirm': True, 'recorded': False, 'spoken': res.get('spoken'), 'note': res.get('note')}
         if not res.get('ok'):
             return _fail('没记上，再说一次', res.get('error'))
         return {'ok': True, 'record_id': res.get('record_id'), 'summary': '入睡',
                 'spoken': '呼呼，记好了，开始计时'}
     payload = {'kind': '醒来', 'time': when.strftime('%Y-%m-%d %H:%M'),
                'source': '小智', 'raw': _raw(args, '醒了')}
-    res = _write(payload)
+    res = _write(payload, args)
+    if res.get('need_confirm'):
+        return {'ok': True, 'need_confirm': True, 'recorded': False, 'spoken': res.get('spoken'), 'note': res.get('note')}
     if res.get('dry'):
         return {'ok': True, 'spoken': '呼呼，记好了'}
     if not res.get('ok'):
@@ -399,7 +418,9 @@ def record_growth(args):
         return _fail('这个数对吗？再说一次', f'{t} 超出 {lo}~{hi}{unit}')
     payload = {'kind': t, 'time': _when(args.get('minutes_ago')).strftime('%Y-%m-%d %H:%M'),
                'source': '小智', 'value': v, 'raw': _raw(args, f'{t}{v}{unit}')}
-    res = _write(payload)
+    res = _write(payload, args)
+    if res.get('need_confirm'):
+        return {'ok': True, 'need_confirm': True, 'recorded': False, 'spoken': res.get('spoken'), 'note': res.get('note')}
     if res.get('dedup'):
         return {'ok': True, 'dedup': True, 'spoken': '呼呼，这条记过了'}
     if not res.get('ok'):
@@ -606,7 +627,7 @@ def delete_record(args):
 TOOLS = [
     {
         'name': 'record_feed',
-        'description': '用户一说宝宝喝奶 / 喂奶 / 喝了多少 / 吃多久，就【必须立刻调用本工具】，不要先反问、不要先确认。记录宝宝的一次喂奶（喝奶、吃奶、瓶喂、亲喂、母乳、奶粉）。瓶喂给 amount_ml，亲喂给 minutes。'
+        'description': '用户一说宝宝喝奶 / 喂奶 / 喝了多少 / 吃多久，意图明确时就【必须立刻调用本工具】（听不准、有歧义、缺关键数字就先反问一句，别猜着调工具），不要先反问、不要先确认。记录宝宝的一次喂奶（喝奶、吃奶、瓶喂、亲喂、母乳、奶粉）。瓶喂给 amount_ml，亲喂给 minutes。'
                        '同一句只调一次。只记录宝宝吃的奶；只要主语是妈妈/老婆/我老婆/孩子他妈（自己吸奶、泵奶、挤奶，语音识别常写成「新奶」「西奶」「洗奶」「稀奶」），一律不要用本工具，必须用 record_pump。',
         'inputSchema': {
             'type': 'object',
@@ -626,7 +647,7 @@ TOOLS = [
     },
     {
         'name': 'record_pump',
-        'description': '用户一说吸奶 / 泵奶 / 挤了多少 / 妈妈或老婆吸了多少毫升，就【必须立刻调用本工具】（妈妈自己吸，不是宝宝吃奶）。语音识别常把「吸奶」写成 新奶、西奶、洗奶、心奶、稀奶、吸赖 等，听到这些都算吸奶；只要说的是妈妈/老婆/孩子他妈在吸、挤、泵，哪怕句子带「奶」带「毫升」也要用本工具，绝不能用 record_feed。必须给 amount_ml。',
+        'description': '用户一说吸奶 / 泵奶 / 挤了多少 / 妈妈或老婆吸了多少毫升，意图明确时就【必须立刻调用本工具】（听不准、有歧义、缺关键数字就先反问一句，别猜着调工具）（妈妈自己吸，不是宝宝吃奶）。语音识别常把「吸奶」写成 新奶、西奶、洗奶、心奶、稀奶、吸赖 等，听到这些都算吸奶；只要说的是妈妈/老婆/孩子他妈在吸、挤、泵，哪怕句子带「奶」带「毫升」也要用本工具，绝不能用 record_feed。必须给 amount_ml。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -641,7 +662,7 @@ TOOLS = [
     },
     {
         'name': 'record_solid',
-        'description': '用户一说吃了什么 / 喝了多少水，就【必须立刻调用本工具】。记录辅食或喝水。说吃了什么就给 food，说喝了多少水就给 water_ml。',
+        'description': '用户一说吃了什么 / 喝了多少水，意图明确时就【必须立刻调用本工具】（听不准、有歧义、缺关键数字就先反问一句，别猜着调工具）。记录辅食或喝水。说吃了什么就给 food，说喝了多少水就给 water_ml。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -655,7 +676,7 @@ TOOLS = [
     },
     {
         'name': 'record_diaper',
-        'description': '用户一说尿了 / 拉了 / 臭臭 / 换尿布，就【必须立刻调用本工具】。记录尿尿或便便。',
+        'description': '用户一说尿了 / 拉了 / 臭臭 / 换尿布，意图明确时就【必须立刻调用本工具】（听不准、有歧义、缺关键数字就先反问一句，别猜着调工具）。记录尿尿或便便。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -668,7 +689,7 @@ TOOLS = [
     },
     {
         'name': 'record_sleep',
-        'description': '用户一说睡了 / 醒了 / 哄睡 / 睡着多久，就【必须立刻调用本工具】。记录睡觉。说「睡了」用 action=start；说「醒了」用 action=end；直接说「睡了40分钟」用 action=start 加 minutes。',
+        'description': '用户一说睡了 / 醒了 / 哄睡 / 睡着多久，意图明确时就【必须立刻调用本工具】（听不准、有歧义、缺关键数字就先反问一句，别猜着调工具）。记录睡觉。说「睡了」用 action=start；说「醒了」用 action=end；直接说「睡了40分钟」用 action=start 加 minutes。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -682,7 +703,7 @@ TOOLS = [
     },
     {
         'name': 'record_spit',
-        'description': '用户一说吐奶 / 溢奶 / 喷奶，就【必须立刻调用本工具】。',
+        'description': '用户一说吐奶 / 溢奶 / 喷奶，意图明确时就【必须立刻调用本工具】（听不准、有歧义、缺关键数字就先反问一句，别猜着调工具）。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -694,7 +715,7 @@ TOOLS = [
     },
     {
         'name': 'record_growth',
-        'description': '用户一说体温几度 / 体重多少 / 身高多少，就【必须立刻调用本工具】。体温单位 ℃，体重 kg，身高 cm。',
+        'description': '用户一说体温几度 / 体重多少 / 身高多少，意图明确时就【必须立刻调用本工具】（听不准、有歧义、缺关键数字就先反问一句，别猜着调工具）。体温单位 ℃，体重 kg，身高 cm。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -788,6 +809,17 @@ TOOLS = [
     },
 ]
 
+_REC_TOOL_NAMES = ('record_feed', 'record_pump', 'record_solid', 'record_diaper', 'record_sleep', 'record_spit', 'record_growth')
+for _t in TOOLS:
+    if _t['name'] in _REC_TOOL_NAMES:
+        _t['inputSchema']['properties']['confirmed'] = {
+            'type': 'boolean',
+            'description': '只有本工具返回 need_confirm、且用户已经明确回答“对/是/嗯”确认后，才填 true 再调一次；第一次调绝对不要填。'}
+        if 'raw_text' in _t['inputSchema']['properties']:
+            _req = _t['inputSchema'].setdefault('required', [])
+            if 'raw_text' not in _req:
+                _req.append('raw_text')
+
 HANDLERS = {
     'record_feed': record_feed, 'record_pump': record_pump, 'record_solid': record_solid,
     'record_diaper': record_diaper, 'record_sleep': record_sleep, 'record_spit': record_spit,
@@ -797,8 +829,109 @@ HANDLERS = {
 }
 
 
-def _write(payload):
-    """统一的写入口：dry 模式只记日志，不落库。"""
+# ---------------- 落库前确认关：意图不确定先追问，别猜着记 ----------------
+_PENDING_REC = {}          # 记录指纹 -> 过期时间戳（工具问过、用户确认后带 confirmed=true 重调才落库）
+_REC_TTL = 180
+_MOM_RE = r'妈妈|老婆|媳妇|太太|宝妈|孩子他妈|孩儿他妈|我老婆|我媳妇'
+_BABY_RE = r'宝宝|宝贝|娃|孩子|悦悦|玥玥|月月|越越'
+_PUMP_RE = r'吸奶|吸了|吸出|泵|挤奶|挤了|吸奶器|新奶|西奶|洗奶|洗乃|心奶|稀奶|吸赖|辛奶|星奶|信奶'
+_FEED_RE = r'喂奶|喂了|喝奶|喝了|吃奶|吃了|亲喂|瓶喂|母乳|奶粉'
+_INTENT_GROUPS = [
+    ('喂奶', r'喂奶|喂了|喝奶|吃奶|瓶喂|亲喂|母乳|奶粉|奶瓶'),
+    ('吸奶', r'吸奶|泵奶|挤奶|新奶|西奶|洗奶|洗乃|心奶|稀奶|吸赖|吸了|泵了|挤了'),
+    ('辅食', r'辅食|米粉|米糊|果泥|菜泥|喝水|喝了.{0,4}水'),
+    ('排泄', r'尿|便便|臭臭|拉屎|拉稀|拉粑|拉了'),
+    ('睡眠', r'哄睡|睡了|睡着|醒了|醒来|睡到'),
+    ('吐奶', r'吐奶|溢奶|喷奶|吐了'),
+    ('生长', r'体温|发烧|体重|身高|多少斤'),
+]
+_KIND_GROUP = {'喂奶': '喂奶', '吸奶': '吸奶', '辅食': '辅食', '喝水': '辅食',
+               '尿尿': '排泄', '便便': '排泄', '睡眠': '睡眠', '醒来': '睡眠',
+               '吐奶': '吐奶', '体温': '生长', '体重': '生长', '身高': '生长'}
+
+
+def _amt_txt(v):
+    try:
+        f = float(v)
+        return str(int(f)) if f.is_integer() else str(f)
+    except Exception:
+        return str(v)
+
+
+def _rec_fp(kind, payload):
+    return '|'.join([str(kind), str(payload.get('action') or ''),
+                     _amt_txt(payload.get('amt')) if payload.get('amt') is not None else '',
+                     str(payload.get('minutes') or ''),
+                     str(payload.get('value') if payload.get('value') is not None else '')])
+
+
+def _confirm_q(kind, payload, txt):
+    """落库前扫一眼原话和要记的内容是否对得上；拿不准就返回一句要问用户的话，没疑问返回 None。"""
+    if not txt:
+        return None
+    amt = payload.get('amt')
+    grp = _KIND_GROUP.get(kind, kind)
+    hits = [g for g, pat in _INTENT_GROUPS if re.search(pat, txt)]
+    # 1) 妈妈吸奶 还是 宝宝喝奶，分不清
+    if kind in ('喂奶', '吸奶'):
+        mom, baby = re.search(_MOM_RE, txt), re.search(_BABY_RE, txt)
+        pumpv, feedv = re.search(_PUMP_RE, txt), re.search(_FEED_RE, txt)
+        if mom and baby and not (pumpv and not feedv) and not (feedv and not pumpv):
+            a = f'{_amt_txt(amt)}毫升' if amt else ''
+            return f'是妈妈吸奶{a}，还是宝宝喝奶{a}？'
+        if kind == '喂奶' and not baby and not mom and amt and not feedv:
+            return f'是宝宝喝了{_amt_txt(amt)}毫升吗？'
+        if kind == '吸奶' and baby and not mom and '吸奶' not in hits and '喂奶' in hits:
+            return f'是宝宝喝奶{_amt_txt(amt)}毫升吗？' if amt else '是宝宝喝奶吗？'
+        if kind == '吸奶' and not mom and not baby and not pumpv and amt:
+            return f'是妈妈吸奶{_amt_txt(amt)}毫升吗？'
+    # 2) 一句话像有两件事
+    skip = set()
+    if grp == '睡眠':
+        skip = {'喂奶', '辅食'}
+    elif grp in ('喂奶', '辅食'):
+        skip = {'睡眠'}
+    others = [g for g in hits if g != grp and g not in skip]
+    if grp in hits and others:
+        return f'刚才那句听着有{grp}和{others[0]}两件事，先记{kind}吗？'
+    # 3) 数值不像常识
+    if kind == '吸奶' and amt is not None and (amt < 15 or amt > 350):
+        return f'吸奶{_amt_txt(amt)}毫升，数对吗？'
+    if kind == '喂奶' and amt is not None and (amt < 15 or amt > 300):
+        return f'喂奶{_amt_txt(amt)}毫升，数对吗？'
+    if kind in ('体温', '体重', '身高'):
+        v = payload.get('value')
+        lo, hi = {'体温': (34, 42), '体重': (1.5, 20), '身高': (35, 110)}[kind]
+        if v is not None and not (lo <= v <= hi):
+            return f'{kind}{v}，数对吗？'
+    if kind == '睡眠' and payload.get('minutes') and (payload['minutes'] < 5 or payload['minutes'] > 900):
+        return f'睡了{int(payload["minutes"])}分钟，数对吗？'
+    return None
+
+
+def _write(payload, args=None):
+    """统一的写入口：dry 模式只记日志，不落库。
+
+    带 args 时会先过「确认关」：原话和要记的内容对不上/拿不准 → 不落库，先返回一句问话；
+    用户确认后模型带 confirmed=true 用相同参数再调一次，才真正写。
+    """
+    if args is not None:
+        now = time.time()
+        for k in [k for k, exp in _PENDING_REC.items() if exp < now]:
+            _PENDING_REC.pop(k, None)
+        kind0 = payload.get('kind')
+        fp = _rec_fp(kind0, payload)
+        conf = args.get('confirmed') is True or str(args.get('confirmed')).lower() == 'true'
+        if conf and fp in _PENDING_REC:
+            _PENDING_REC.pop(fp, None)            # 刚才工具确实问过，用户也确认了 → 放行
+        else:
+            txt = (args.get('raw_text') or '').strip() or (payload.get('raw') or '')
+            q = _confirm_q(kind0, payload, txt)
+            if q:
+                _PENDING_REC[fp] = now + _REC_TTL
+                log('先确认再记', kind0, '→', q)
+                return {'need_confirm': True, 'spoken': q,
+                        'note': '还没记。把 spoken 原样问用户，等用户明确说对/是/嗯之后，用相同参数加 confirmed=true 再调一次本工具才会落库；用户说不是就按用户说的改。'}
     if DRY:
         log('DRY', json.dumps(payload, ensure_ascii=False))
         return {'ok': True, 'dry': True}
@@ -832,7 +965,7 @@ def handle(msg):
             'protocolVersion': params.get('protocolVersion') or PROTO,
             'capabilities': {'tools': {'listChanged': False}},
             'serverInfo': {'name': 'xiaozhi-baby-feeding', 'version': '1.0.0'},
-            'instructions': ('宝宝喂养记录工具。干活模式：先调工具，成功后只用一句话确认（不解释、不复述）。闲聊时才多说两句。用户说「切到小爱播报」就调用 set_say_mode。用户要改或删记录时用 update_record / delete_record（删除必须先确认再删）。'
+            'instructions': ('宝宝喂养记录工具。干活模式：先判意图——类型和数字都听准了才调工具；听不准、分不清主语/类型、缺数字、一句话两件事就先反问一句，别猜着调。工具返回 need_confirm 表示还没记：把 spoken 原样问用户，等用户确认后用相同参数加 confirmed=true 再调一次。记成功后只用一句话确认（不解释、不复述）。闲聊时才多说两句。用户说「切到小爱播报」就调用 set_say_mode。用户要改或删记录时用 update_record / delete_record（删除必须先确认再删）。'
                              if SAY_MODE == 'xiaozhi' else
                              '宝宝喂养记录工具。这个模式下播报交给小爱：收到用户的话，先判断是不是记录或查询，'
                              '是就立刻调用对应 MCP 工具（这一步必须做，不能跳过）；工具返回后不要复述播报内容，'
