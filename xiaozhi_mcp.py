@@ -13,6 +13,7 @@
 import datetime as dt
 import json
 import os
+import shutil
 import socket
 import sys
 import time
@@ -151,6 +152,67 @@ def speak(args):
                 'summary': r.get('error') or '没播出来',
                 'note': '没播成功，如实说一句没喊出来'}
     return {'ok': True, 'said': True, 'spoken': '', 'summary': '已让小爱说：' + text}
+
+
+# ---------------- 播报通路：谁来说话（可语音切换） ----------------
+
+SAY_MODE_LABEL = {'xiaozhi': '我自己说', 'xiaomi': '小爱代播，我闭嘴'}
+_SAY_ALIAS = {'xiaomi': 'xiaomi', '小爱': 'xiaomi', '小爱播报': 'xiaomi', '小爱说': 'xiaomi',
+              '音箱': 'xiaomi', '小爱代播': 'xiaomi',
+              'xiaozhi': 'xiaozhi', '小智': 'xiaozhi', '自己': 'xiaozhi', '自念': 'xiaozhi',
+              '自己说': 'xiaozhi', '小智自己说': 'xiaozhi'}
+
+
+def _save_cfg_say_mode(mode):
+    """把 say_mode 写回配置文件：先备份，再原子替换，不动其它键。"""
+    with open(CFG_PATH) as f:
+        cfg = json.load(f)
+    xz = cfg.get('xiaozhi')
+    if not isinstance(xz, dict):
+        xz = {}
+        cfg['xiaozhi'] = xz
+    if xz.get('say_mode') == mode:
+        return False
+    bak = CFG_PATH + '.bak-' + dt.datetime.now().strftime('%Y%m%d-%H%M%S')
+    shutil.copy2(CFG_PATH, bak)
+    xz['say_mode'] = mode
+    tmp = CFG_PATH + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    os.replace(tmp, CFG_PATH)
+    return True
+
+
+def set_say_mode(args):
+    """切换谁来说话：xiaomi=全交小爱念；xiaozhi=小智自己念；status=查当前"""
+    global SAY_MODE
+    want = (args.get('mode') or '').strip().lower()
+    if want in ('', 'status', 'current', 'now'):
+        return {'ok': True, 'say_mode': SAY_MODE, 'say_hours': SAY_HOURS,
+                'spoken': f'现在是{SAY_MODE_LABEL[SAY_MODE]}，小爱播报窗口 {SAY_HOURS}。'}
+    want = _SAY_ALIAS.get(want, want)
+    if want not in ('xiaozhi', 'xiaomi'):
+        return _fail('要切哪一种？小爱播报，还是我自己说？')
+    if want == SAY_MODE:
+        return {'ok': True, 'say_mode': SAY_MODE, 'changed': False,
+                'spoken': f'现在就是{SAY_MODE_LABEL[want]}，没动。'}
+    try:
+        _save_cfg_say_mode(want)
+        saved = True
+    except Exception as e:
+        log('写配置失败', type(e).__name__, str(e)[:100])
+        saved = False
+    SAY_MODE = want                      # 进程内立即生效，不用重启服务
+    res = {'ok': True, 'say_mode': want, 'changed': True, 'saved': saved, 'say_hours': SAY_HOURS,
+           'spoken': ('切好了，以后我说话都由小爱念。' if want == 'xiaomi'
+                      else '切回来了，以后我自己说。')}
+    if not saved:
+        res['note'] = '配置没写进去，这次只是临时生效，重启后会退回原模式，如实告诉用户'
+    elif os.environ.get('XZ_SAY_MODE'):
+        res['note'] = '环境变量 XZ_SAY_MODE 会覆盖配置文件，重启后以环境变量为准'
+    log('切换播报模式 →', want, 'saved' if saved else 'unsaved')
+    return res
 
 
 # ---------------- 记录类工具 ----------------
@@ -534,6 +596,18 @@ TOOLS = [
         }
     },
     {
+        'name': 'set_say_mode',
+        'description': '切换「谁来说话」。用户说「切到小爱播报」「小智你别说话，让小爱说」「切回你自己说」「现在谁在说话」时用。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'mode': {'type': 'string', 'enum': ['xiaomi', 'xiaozhi', 'status'],
+                         'description': 'xiaomi=小爱代播（我不出声）；xiaozhi=小智自己说；status=查当前模式。'}
+            },
+            'required': []
+        }
+    },
+    {
         'name': 'query_last',
         'description': '问「上次喂奶几点」「距上次吸奶多久」「最新体重」时用，返回最近一次的时间和距今多久。',
         'inputSchema': {
@@ -556,7 +630,7 @@ HANDLERS = {
     'record_feed': record_feed, 'record_pump': record_pump, 'record_solid': record_solid,
     'record_diaper': record_diaper, 'record_sleep': record_sleep, 'record_spit': record_spit,
     'record_growth': record_growth, 'query_last': query_last, 'query_today': query_today,
-    'speak': speak,
+    'speak': speak, 'set_say_mode': set_say_mode,
 }
 
 
@@ -591,7 +665,7 @@ def handle(msg):
             'protocolVersion': params.get('protocolVersion') or PROTO,
             'capabilities': {'tools': {'listChanged': False}},
             'serverInfo': {'name': 'xiaozhi-baby-feeding', 'version': '1.0.0'},
-            'instructions': ('宝宝喂养记录工具。调用后只念返回里的 spoken；没有 spoken 就不要说话。'
+            'instructions': ('宝宝喂养记录工具。调用后只念返回里的 spoken；没有 spoken 就不要说话。用户说「切到小爱播报」就调用 set_say_mode。'
                              if SAY_MODE == 'xiaozhi' else
                              '宝宝喂养记录工具。这个模式下你自己不出声：所有要说的话已经交给小爱播报，'
                              '工具返回里 spoken 为空，你什么都不要说，也不要调用 speak。')}}
