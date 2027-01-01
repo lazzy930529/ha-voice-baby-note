@@ -656,6 +656,8 @@ def handle(msg):
     method = msg.get('method') or ''
     params = msg.get('params') or {}
 
+    if method == 'ping':                     # 协议级保活：必须回，否则云端可能判定掉线
+        return {'jsonrpc': '2.0', 'id': mid, 'result': {}}
     if method in ('notifications/initialized', 'notifications/cancelled'):
         return None
     if method.startswith('notifications/'):
@@ -729,10 +731,37 @@ def serve():
             log('已连上小智接入点，等工具调用' + ('（DRY）' if DRY else ''))
             wait = 3
             ws.sock.settimeout(45)
+            pong_base, pong_miss, last_in = ws.pongs, 0, time.time()
+            last_probe, probe_id = 0, 0
+            idle_limit = float(os.environ.get('XZ_IDLE_RECONNECT') or 600)
             while True:
                 try:
                     raw = ws.recv()
                 except (TimeoutError, socket.timeout):      # 空闲：发个 ping 保活
+                    if ws.pongs > pong_base:
+                        if ws.pongs == 1:
+                            log('心跳正常（首次收到 pong）')
+                        pong_miss = 0            # 上一轮 ping 有回应
+                    else:
+                        pong_miss += 1
+                    # 只有「平时会回 pong、后来突然不回」才判定死连接；
+                    # 若对端从来不回 pong（代理/网关常见），就只靠空闲重连，不在这里反复断连
+                    if ws.pongs > 0 and pong_miss >= 3:
+                        log('连接无响应（ping 连发 3 次无 pong），主动重连')
+                        break
+                    silent = time.time() - last_in
+                    if silent > 90 and silent - last_probe > 90:
+                        last_probe = silent
+                        probe_id += 1
+                        try:                      # 协议级探活：云端只要活着就会回一帧
+                            ws.send(json.dumps({'jsonrpc': '2.0', 'id': f'probe{probe_id}',
+                                                'method': 'ping'}) + '\n')
+                        except Exception as e:
+                            log('探活 ping 发送失败', type(e).__name__, str(e)[:60])
+                    if silent > idle_limit:
+                        log(f'空闲 {int(silent // 60)} 分钟没有任何请求（探活也无回应），主动重连')
+                        break
+                    pong_base = ws.pongs
                     ws.ping()
                     continue
                 if raw is None:
@@ -743,6 +772,11 @@ def serve():
                 except ValueError:
                     log('收到非 JSON 帧，忽略', raw[:120])
                     continue
+                gap = time.time() - last_in
+                if gap > 300:            # 长时间静默后忽然来请求：说明云端会话可能被重置过
+                    log(f'静默 {int(gap // 60)} 分钟后收到请求')
+                last_in = time.time()
+                pong_miss = 0
                 _m = msg.get('method') or ('result' if 'result' in msg else 'msg')
                 if _m == 'tools/call':      # 把工具名和参数打出来，事后能核对云端到底传了什么
                     _p = msg.get('params') or {}

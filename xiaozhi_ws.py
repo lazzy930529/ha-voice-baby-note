@@ -27,6 +27,7 @@ class WS:
     def __init__(self, sock, log=None):
         self.sock = sock
         self._log = log or (lambda *a: None)
+        self.pongs = 0        # 收到几个 pong：判断连接是不是"看着活着其实死了"
 
     # ---------- 建连 ----------
 
@@ -128,6 +129,7 @@ class WS:
                 self._control(0xA, data)
                 continue
             if op == 0xA:
+                self.pongs += 1
                 continue
             if op in (0x1, 0x0):
                 chunks.append(data)
