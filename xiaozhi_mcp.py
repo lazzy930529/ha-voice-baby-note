@@ -16,6 +16,7 @@ import os
 import shutil
 import socket
 import sys
+import threading
 import time
 import urllib.request
 
@@ -907,10 +908,36 @@ def serve():
             pong_base, pong_miss, last_in = ws.pongs, 0, time.time()
             last_probe, probe_id = 0, 0
             idle_limit = float(os.environ.get('XZ_IDLE_RECONNECT') or 600)
+            # 看门狗：主循环卡死在 SSL 读里（实测 21:57 之后 socket 读再也不返回，settimeout 也没把
+            # 它叫醒，整条连接静默失联 1.5 小时，云端调工具没人应答 → 记录失败）时，到点强制断开重连。
+            # 正常时 recv 每 45 秒超时一次会来 tick 一下，看门狗不会动手。
+            wd = {'tick': time.time(), 'stop': False}
+
+            def _watchdog():
+                while not wd['stop']:
+                    time.sleep(5)
+                    if wd['stop']:
+                        return
+                    stuck = time.time() - wd['tick']
+                    if stuck > 120:
+                        log(f'看门狗：连接 {int(stuck)} 秒没有任何收发动静（socket 卡住），强制断开重连')
+                        try:
+                            ws.sock.shutdown(socket.SHUT_RDWR)
+                        except Exception:
+                            pass
+                        try:
+                            ws.sock.close()
+                        except Exception:
+                            pass
+                        return
+
+            threading.Thread(target=_watchdog, daemon=True).start()
             while True:
+                wd['tick'] = time.time()
                 try:
                     raw = ws.recv()
                 except (TimeoutError, socket.timeout):      # 空闲：发个 ping 保活
+                    wd['tick'] = time.time()
                     if ws.pongs > pong_base:
                         if ws.pongs == 1:
                             log('心跳正常（首次收到 pong）')
@@ -964,6 +991,11 @@ def serve():
             log('连接断开：', type(e).__name__, str(e)[:120], f'{wait}s 后重连')
             time.sleep(wait)
             wait = min(wait * 2, 60)
+        finally:
+            try:
+                wd['stop'] = True
+            except Exception:
+                pass
 
 
 def check():
