@@ -667,7 +667,7 @@ def handle(msg):
             'protocolVersion': params.get('protocolVersion') or PROTO,
             'capabilities': {'tools': {'listChanged': False}},
             'serverInfo': {'name': 'xiaozhi-baby-feeding', 'version': '1.0.0'},
-            'instructions': ('宝宝喂养记录工具。调用后只念返回里的 spoken；没有 spoken 就不要说话。用户说「切到小爱播报」就调用 set_say_mode。'
+            'instructions': ('宝宝喂养记录工具。干活模式：先调工具，成功后只用一句话确认（不解释、不复述）。闲聊时才多说两句。用户说「切到小爱播报」就调用 set_say_mode。'
                              if SAY_MODE == 'xiaozhi' else
                              '宝宝喂养记录工具。这个模式下播报交给小爱：收到用户的话，先判断是不是记录或查询，'
                              '是就立刻调用对应 MCP 工具（这一步必须做，不能跳过）；工具返回后不要复述播报内容，'
