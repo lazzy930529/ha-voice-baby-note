@@ -479,6 +479,113 @@ def query_today(args):
                         'pump_n': len(pumps), 'pump_ml': pml}}
 
 
+# ---------------- 改 / 删记录 ----------------
+
+MOD_KINDS = ['喂奶', '吸奶', '吐奶', '尿尿', '便便', '睡眠', '体温', '体重', '身高']
+MOD_KIND_ALIAS = {'泵奶': '吸奶', '大便': '便便', '小便': '尿尿', '喂': '喂奶', '奶': '喂奶',
+                  '睡觉': '睡眠', '尿': '尿尿', '便': '便便'}
+_PENDING_DEL = {}          # record_id -> (过期时间戳, summary)  删除等用户确认
+_PENDING_TTL = 180
+
+
+def _kind_arg(args):
+    k = (args.get('kind') or '').strip()
+    return MOD_KIND_ALIAS.get(k, k)
+
+
+def _locate_for_mod(kind, args):
+    try:
+        loc = bridge_post('/record/find', {'kind': kind, 'at': args.get('at') or None,
+                                          'record_id': args.get('record_id') or None})
+    except Exception as e:
+        log('定位记录失败', type(e).__name__, e)
+        return {'ok': False, 'error': '连不上记录：' + str(e)[:80]}
+    return loc
+
+
+def _ask_which(loc):
+    cands = loc.get('candidates') or []
+    lines = '、'.join(c['summary'] for c in cands)
+    reason = loc.get('reason') or '没定位到那条'
+    spoken = f'{reason}' + (f'，最近有：{lines}，是哪一条？' if lines else '')
+    return {'ok': False, 'need_pick': True, 'candidates': cands, 'spoken': spoken, 'hint': spoken}
+
+
+def update_record(args):
+    kind = _kind_arg(args)
+    if kind not in MOD_KINDS:
+        return _fail('要改哪一项？', f'kind 只能是 {"、".join(MOD_KINDS)}')
+    ch = {k: args.get(k) for k in ('amt', 'minutes', 'mode', 'milk', 'side', 'value', 'time', 'end')
+          if args.get(k) not in (None, '')}
+    if kind != '睡眠':
+        ch.pop('end', None)
+    if not ch:
+        return _fail('要改成什么？', '没有给出要修改的字段')
+    loc = _locate_for_mod(kind, args)
+    if not loc.get('ok'):
+        return _fail('没找到那条记录', loc.get('error'))
+    if not loc.get('record_id'):
+        return _ask_which(loc)
+    rid = loc['record_id']
+    try:
+        res = bridge_post('/record/update', {'record_id': rid, 'kind': loc.get('kind') or kind, 'set': ch})
+    except Exception as e:
+        log('改记录失败', type(e).__name__, e)
+        return _fail('没改成，稍后再试', str(e)[:120])
+    if not res.get('ok'):
+        return _fail('没改成', res.get('error'))
+    log('改', res.get('kind') or kind, rid, json.dumps(ch, ensure_ascii=False), '→', res.get('summary'))
+    return {'ok': True, 'record_id': rid, 'summary': res.get('summary'), 'changed': res.get('changed'),
+            'spoken': f'改好了，{res.get("summary")}'}
+
+
+def delete_record(args):
+    """删除要两步：第一次只定位并返回 need_confirm，用户明确确认后带 confirm=true 再调一次。"""
+    now = time.time()
+    for k in list(_PENDING_DEL):
+        if _PENDING_DEL[k][0] < now:
+            _PENDING_DEL.pop(k, None)
+    kind = _kind_arg(args)
+    confirm = args.get('confirm') is True or str(args.get('confirm')).lower() == 'true'
+    rid = (args.get('record_id') or '').strip()
+
+    if confirm:
+        if not rid:
+            if len(_PENDING_DEL) == 1:
+                rid = next(iter(_PENDING_DEL))
+            else:
+                return _fail('要删哪条？先说清楚是哪条记录',
+                             '没有待确认的删除；先不带 confirm 调一次定位到具体那条')
+        p = _PENDING_DEL.get(rid)
+        if not p:
+            return _fail('这条还没确认过，先说是哪条', 'record_id 不在待确认列表（或已超时），请不带 confirm 重新定位')
+        _PENDING_DEL.pop(rid, None)
+        try:
+            res = bridge_post('/record/delete', {'record_id': rid, 'kind': kind})
+        except Exception as e:
+            log('删记录失败', type(e).__name__, e)
+            return _fail('没删成，稍后再试', str(e)[:120])
+        if not res.get('ok'):
+            return _fail('没删成', res.get('error'))
+        log('删', res.get('kind') or kind, rid, res.get('summary'))
+        return {'ok': True, 'deleted': True, 'record_id': rid, 'summary': res.get('summary'),
+                'spoken': f'删掉了，{res.get("summary")}'}
+
+    if kind not in MOD_KINDS:
+        return _fail('要删哪一项？', f'kind 只能是 {"、".join(MOD_KINDS)}')
+    loc = _locate_for_mod(kind, args)
+    if not loc.get('ok'):
+        return _fail('没找到那条记录', loc.get('error'))
+    if not loc.get('record_id'):
+        return _ask_which(loc)
+    rid = loc['record_id']
+    summ = loc.get('summary') or kind
+    _PENDING_DEL[rid] = (now + _PENDING_TTL, summ)
+    return {'ok': True, 'need_confirm': True, 'record_id': rid, 'summary': summ,
+            'note': '还没删。把 spoken 念给用户，等用户明确说确认删，再带 record_id 和 confirm=true 调一次 delete_record。',
+            'spoken': f'要删掉{summ}这条吗？说确认删我就删'}
+
+
 # ---------------- 工具表 ----------------
 
 TOOLS = [
@@ -624,6 +731,45 @@ TOOLS = [
         'description': '问「今天喂了几次」「今天总共喂了多少毫升」「今天吸了多少奶」时用。',
         'inputSchema': {'type': 'object', 'properties': {}, 'required': []}
     },
+    {
+        'name': 'update_record',
+        'description': '用户说「记错了 / 改一下 / 不是…是… / 刚才那次应该是…」时用，修改一条已有记录。'
+                       '只说改某一项就只传那一项（只改传了的字段）。默认改最近一条；说「九点那次」就给 at。'
+                       '先调用本工具，成功后一句话确认。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'kind': {'type': 'string', 'enum': MOD_KINDS, 'description': '要改哪一类记录。'},
+                'at': {'type': 'string', 'description': '要改的那条大概几点，格式 HH:MM（如 "09:16"）；说「昨天九点」给 "昨天 09:00"。用户没说哪一条就不填（=最近一条）。'},
+                'record_id': {'type': 'string', 'description': '工具返回候选列表后用户选定的那条，原样填回来。'},
+                'amt': {'type': 'number', 'description': '改成多少毫升（喂奶/吸奶）。'},
+                'minutes': {'type': 'integer', 'description': '改成多少分钟（喂奶/吸奶时长；睡眠则是睡了多少分钟，会自动倒推结束时间）。'},
+                'mode': {'type': 'string', 'enum': ['亲喂', '瓶喂'], 'description': '喂养方式改成这个（喂奶）。'},
+                'milk': {'type': 'string', 'enum': ['母乳', '配方奶'], 'description': '奶种改成这个（喂奶）。'},
+                'side': {'type': 'string', 'enum': ['左', '右', '双侧'], 'description': '侧别改成这个（喂奶/吸奶）。'},
+                'value': {'type': 'number', 'description': '体温/体重/身高改成这个数。'},
+                'time': {'type': 'string', 'description': '把发生时间改成几点，格式 HH:MM（如 "09:30"）。'},
+                'end': {'type': 'string', 'description': '睡眠结束时间改成几点，格式 HH:MM。'}
+            },
+            'required': ['kind']
+        }
+    },
+    {
+        'name': 'delete_record',
+        'description': '用户说「删掉 / 记多了 / 那条不要了」时用，删除一条记录。必须两步：'
+                       '先不要传 confirm 调一次，工具会返回 need_confirm 和一句确认问话，把 spoken 念给用户；'
+                       '用户明确说确认/删吧之后，再带 record_id 和 confirm=true 调一次。用户没说确认就绝不删。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'kind': {'type': 'string', 'enum': MOD_KINDS, 'description': '要删哪一类记录。'},
+                'at': {'type': 'string', 'description': '要删的那条大概几点，格式 HH:MM（如 "09:16"）。没说哪一条就不填（=最近一条）。'},
+                'record_id': {'type': 'string', 'description': '第一次调用返回的 record_id；确认阶段原样带上。'},
+                'confirm': {'type': 'boolean', 'description': '只有用户明确确认删除之后才传 true。第一次调用不要传。'}
+            },
+            'required': ['kind']
+        }
+    },
 ]
 
 HANDLERS = {
@@ -631,6 +777,7 @@ HANDLERS = {
     'record_diaper': record_diaper, 'record_sleep': record_sleep, 'record_spit': record_spit,
     'record_growth': record_growth, 'query_last': query_last, 'query_today': query_today,
     'speak': speak, 'set_say_mode': set_say_mode,
+    'update_record': update_record, 'delete_record': delete_record,
 }
 
 
@@ -667,7 +814,7 @@ def handle(msg):
             'protocolVersion': params.get('protocolVersion') or PROTO,
             'capabilities': {'tools': {'listChanged': False}},
             'serverInfo': {'name': 'xiaozhi-baby-feeding', 'version': '1.0.0'},
-            'instructions': ('宝宝喂养记录工具。干活模式：先调工具，成功后只用一句话确认（不解释、不复述）。闲聊时才多说两句。用户说「切到小爱播报」就调用 set_say_mode。'
+            'instructions': ('宝宝喂养记录工具。干活模式：先调工具，成功后只用一句话确认（不解释、不复述）。闲聊时才多说两句。用户说「切到小爱播报」就调用 set_say_mode。用户要改或删记录时用 update_record / delete_record（删除必须先确认再删）。'
                              if SAY_MODE == 'xiaozhi' else
                              '宝宝喂养记录工具。这个模式下播报交给小爱：收到用户的话，先判断是不是记录或查询，'
                              '是就立刻调用对应 MCP 工具（这一步必须做，不能跳过）；工具返回后不要复述播报内容，'

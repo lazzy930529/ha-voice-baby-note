@@ -745,6 +745,369 @@ def create(payload):
     return {'ok': False, 'error': str(last_err)[:200]}
 
 
+# ---------------- 改 / 删记录（给小智的 update_record / delete_record 用） ----------------
+# 放在桥里而不是小智进程里：缓存只有一份，改完立刻在时间轴上可见，不用等下一轮刷新。
+MOD_KINDS = ('喂奶', '吸奶', '吐奶', '尿尿', '便便', '睡眠', '体温', '体重', '身高')
+MOD_ALIAS = {'泵奶': '吸奶', '大便': '便便', '小便': '尿尿', '便': '便便', '尿': '尿尿',
+             '睡觉': '睡眠', '入睡': '睡眠', '奶': '喂奶', '喂': '喂奶', '亲喂': '喂奶', '瓶喂': '喂奶',
+             '吃奶': '喂奶', '喝奶': '喂奶', '吸奶量': '吸奶', '呕吐': '吐奶'}
+
+
+def _numv(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _mod_kind(k):
+    k = (k or '').strip()
+    return MOD_ALIAS.get(k, k)
+
+
+def _parse_at(v, now=None):
+    """把口语时间落成 datetime：'09:16' / '9:05' / '09:16:30' / '2027-01-01 09:16' / '今天 9:16' / '昨天 21:00'。
+    只给 HH:MM 时取最近的那个时刻（比现在晚 10 分钟以上就算昨天）。看不懂返回 None。"""
+    if not v:
+        return None
+    now = now or dt.datetime.now()
+    s = str(v).strip().replace('点', ':').replace('时', ':').replace('：', ':')
+    s = re.sub(r'[分秒]$', '', s)
+    day_off = 0
+    if s.startswith('今天'):
+        s = s[2:].strip()
+    elif s.startswith('昨天'):
+        day_off = -1
+        s = s[2:].strip()
+    elif s.startswith('前天'):
+        day_off = -2
+        s = s[2:].strip()
+    m = re.match(r'^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})[ T](\d{1,2}):?(\d{2})?$', s)
+    if m:
+        try:
+            return dt.datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)),
+                               int(m.group(4)), int(m.group(5) or 0))
+        except ValueError:
+            return None
+    m = re.match(r'^(\d{1,2}):(\d{2})?$', s)
+    if m:
+        h, mi = int(m.group(1)), int(m.group(2) or 0)
+        if h > 23 or mi > 59:
+            return None
+        base = (now + dt.timedelta(days=day_off)).date()
+        t = dt.datetime.combine(base, dt.time(h, mi))
+        if t > now + dt.timedelta(minutes=10):
+            t -= dt.timedelta(days=1)        # 说「23:50」而现在才 00:10 → 是昨晚
+        return t
+    try:
+        return to_dt(str(v))
+    except Exception:
+        return None
+
+
+def rec_summary(kind, x):
+    """一句话描述一条记录，给播报和确认用：'14:11 亲喂30分钟'。"""
+    t = to_dt(x.get('记录时间'))
+    if not t:
+        return (kind or '记录') + '（时间不明）'
+    pre = t.strftime('%H:%M') if t.date() == dt.date.today() else t.strftime('%m-%d %H:%M')
+    if kind == '喂奶':
+        mode = x.get('喂养方式') or ''
+        amt = x.get('奶量(ml)')
+        mins = x.get('时长(分钟)')
+        if amt:
+            body = f'{mode or "瓶喂"}{int(round(float(amt)))}毫升'
+            milk = x.get('奶种')
+            if milk and milk != '母乳':
+                body += str(milk)
+        elif mins:
+            body = f'{mode or "亲喂"}{int(mins)}分钟'
+        else:
+            body = mode or '喂奶'
+        return f'{pre} {body}'
+    if kind == '吸奶':
+        bits = []
+        if x.get('毫升(ml)'):
+            bits.append(f'{int(round(float(x["毫升(ml)"])))}毫升')
+        if x.get('时长(分钟)'):
+            bits.append(f'{int(x["时长(分钟)"])}分钟')
+        if x.get('侧别'):
+            bits.append(str(x['侧别']))
+        return f'{pre} 吸奶' + (' ' + '，'.join(bits) if bits else '')
+    if kind == '睡眠':
+        end = to_dt(x.get('结束时间'))
+        if end:
+            mins = x.get('时长(分钟)')
+            m = int(mins) if mins is not None else int(round((end - t).total_seconds() / 60))
+            return f'{pre} 睡到{end.strftime("%H:%M")}，{fmt_mins(m)}'
+        return f'{pre} 入睡，还没结束'
+    if kind in ('体温', '体重', '身高'):
+        unit = {'体温': '度', '体重': '公斤', '身高': '厘米'}[kind]
+        v = x.get('体温(℃)') if kind == '体温' else (x.get('体重(kg)') if kind == '体重' else x.get('身高(cm)'))
+        val = '' if v in (None, '') else f' {float(v):g}{unit}'
+        return f'{pre} {kind}{val}'
+    return f'{pre} {kind}'
+
+
+def _find_by_id(rid):
+    for tname in TABLE_IDS:
+        for x in _table_rows(tname):
+            if x.get('record_id') == rid:
+                return x
+    return None
+
+
+def _ensure_fresh(tnames, max_age=90):
+    """定位前把太久没刷新的表当场刷一下（最多 ~5 秒），这样在飞书里刚手动改的也能立刻定位到。
+    返回是否真的刷了。"""
+    now = time.time()
+    stale = [n for n in dict.fromkeys(tnames) if n in TABLE_IDS
+             and (not _tcache.get(n) or now - _tcache[n].get('at', 0) > max_age)]
+    for n in stale:
+        _refresh_one(n)
+    return bool(stale)
+
+
+def _pick_located(kind, pool, at, days, now):
+    """从候选行里挑出用户说的那条；挑不出来就返回候选列表。"""
+    def cand(t, x):
+        return {'record_id': x.get('record_id'), 'at': t.isoformat(timespec='minutes'),
+                'summary': rec_summary(kind, x), 'raw': (x.get('原话') or '')[:60]}
+
+    if not pool:
+        return {'ok': True, 'found': 0, 'kind': kind, 'reason': f'还没有{kind}记录'}
+    if at:
+        target = _parse_at(at, now)
+        if not target:
+            return {'ok': False, 'error': f'时间没听懂：{at}'}
+        pool.sort(key=lambda p: abs((p[0] - target).total_seconds()))
+        t0, x0 = pool[0]
+        diff = abs((t0 - target).total_seconds()) / 60.0
+        # 只有和最近那条时间几乎一样（6 分钟内）的才算歧义，否则选最近的那条：
+        # 例如 14:11 和 14:20 两条，说「14:20」应该直接命中 14:20 那条
+        tied = [cand(t, x) for t, x in pool
+                if abs((t - t0).total_seconds()) <= 360 and abs((t - target).total_seconds()) / 60.0 <= 25]
+        if diff <= 25 and len(tied) == 1:
+            return {'ok': True, 'record_id': x0.get('record_id'), 'kind': kind, 'table': x0['表'],
+                    'at': t0.isoformat(timespec='minutes'), 'summary': rec_summary(kind, x0),
+                    'raw': x0.get('原话') or '', 'how': f'按时间就近匹配（差{int(round(diff))}分钟）'}
+        if diff <= 25 and len(tied) > 1:
+            return {'ok': True, 'found': len(tied), 'ambiguous': True, 'kind': kind,
+                    'reason': f'{target.strftime("%H:%M")} 附近有好几条{kind}', 'candidates': tied[:4]}
+        return {'ok': True, 'found': 0, 'kind': kind,
+                'reason': f'{target.strftime("%H:%M")} 附近没有{kind}记录',
+                'candidates': [cand(t, x) for t, x in pool[:3]]}
+    # 没给时间：最近一条（只认最近 days 天）
+    recent = [(t, x) for t, x in pool if t >= now - dt.timedelta(days=days)]
+    if not recent:
+        return {'ok': True, 'found': 0, 'kind': kind, 'reason': f'最近{days}天没有{kind}记录'}
+    t0, x0 = max(recent, key=lambda p: p[0])
+    return {'ok': True, 'record_id': x0.get('record_id'), 'kind': kind, 'table': x0['表'],
+            'at': t0.isoformat(timespec='minutes'), 'summary': rec_summary(kind, x0),
+            'raw': x0.get('原话') or '', 'how': '最近一条'}
+
+
+def locate_record(kind, at=None, record_id=None, days=3):
+    """找到用户说的那条记录。
+
+    - 给了 record_id：直接按 id 找；
+    - 给了 at（'09:16' 之类）：在该类记录里就近匹配（≤25 分钟），多条都近就返回候选让人挑；
+    - 都没给：取最近 days 天内这一类最新的一条。
+    """
+    if record_id:
+        x = _find_by_id(record_id)
+        if not x:
+            return {'ok': False, 'error': '没找到这条记录，可能已经改过或删了'}
+        k = eff_kind(x)
+        return {'ok': True, 'record_id': record_id, 'kind': k, 'table': x['表'],
+                'at': (to_dt(x.get('记录时间')) or dt.datetime.now()).isoformat(timespec='minutes'),
+                'summary': rec_summary(k, x), 'raw': x.get('原话') or ''}
+    kind = _mod_kind(kind)
+    if kind not in MOD_KINDS:
+        return {'ok': False, 'error': f'改删只支持这几种：{"、".join(MOD_KINDS)}'}
+    tbl = KIND_TABLE.get(kind, '')
+    did = _ensure_fresh([tbl])
+    now = dt.datetime.now()
+
+    def build():
+        out = []
+        for tname in TABLE_IDS:
+            for x in _table_rows(tname):
+                if eff_kind(x) != kind:
+                    continue
+                t = to_dt(x.get('记录时间'))
+                if t:
+                    out.append((t, x))
+        return out
+
+    res = _pick_located(kind, build(), at, days, now)
+    if not res.get('record_id') and not did and tbl in TABLE_IDS:
+        # 缓存是本轮之前刷的、又没定位到 → 强制读一次网络再找（手动刚在飞书里改过的情况）
+        _refresh_one(tbl)
+        res = _pick_located(kind, build(), at, days, now)
+    return res
+
+
+def update_record(body):
+    """改一条记录。body: {record_id, set: {amt/minutes/mode/milk/side/value/time/end}}，只改传了的字段。"""
+    rid = (body.get('record_id') or '').strip()
+    ch = body.get('set') or body.get('changes') or {}
+    if isinstance(ch, str):
+        try:
+            ch = json.loads(ch)
+        except Exception:
+            ch = {}
+    if not rid:
+        return {'ok': False, 'error': '缺少 record_id'}
+    x = _find_by_id(rid)
+    if not x:
+        kt = KIND_TABLE.get(_mod_kind(body.get('kind')))
+        _ensure_fresh([kt] if kt else list(TABLE_IDS))
+        x = _find_by_id(rid)
+    if not x:
+        return {'ok': False, 'error': '没找到这条记录，可能已经删了'}
+    tname, tid, kind = x['表'], TABLE_IDS[x['表']], eff_kind(x)
+    allowed = set(TABLE_FIELDS.get(tname, []))
+    now = dt.datetime.now()
+    cur = dict(x)
+    newf = {}
+
+    def _time_like(v):
+        d = _parse_at(v, now)
+        if d:
+            return d
+        try:
+            return to_dt(v)
+        except Exception:
+            return None
+
+    if ch.get('time'):
+        nd = _time_like(ch['time'])
+        if not nd:
+            return {'ok': False, 'error': f'时间没听懂：{ch["time"]}'}
+        newf['记录时间'] = to_ms(nd)
+        cur['记录时间'] = to_ms(nd)
+    if kind == '睡眠':
+        start = to_dt(cur.get('记录时间'))
+        end = to_dt(cur.get('结束时间'))
+        if ch.get('end'):
+            ne = _time_like(ch['end'])
+            if not ne:
+                return {'ok': False, 'error': f'时间没听懂：{ch["end"]}'}
+            newf['结束时间'] = to_ms(ne)
+            cur['结束时间'] = to_ms(ne)
+            end = ne
+        if ch.get('minutes') is not None:
+            m = _numv(ch['minutes'])
+            if not m or m <= 0 or m > SLEEP_MAX_MIN:
+                return {'ok': False, 'error': '时长不对，没改'}
+            if not start:
+                return {'ok': False, 'error': '这条没有入睡时间，没法按时长改'}
+            end = start + dt.timedelta(minutes=int(m))
+            newf['结束时间'] = to_ms(end)
+            cur['结束时间'] = to_ms(end)
+        if '结束时间' in newf:
+            if not start or end <= start:
+                return {'ok': False, 'error': '结束时间得晚于入睡时间，没改'}
+            cur['时长(分钟)'] = float(int(round((end - start).total_seconds() / 60)))   # 飞书公式列会自己重算，缓存先跟上
+    else:
+        if ch.get('minutes') is not None and kind in ('喂奶', '吸奶'):
+            m = _numv(ch['minutes'])
+            if m is None or m < 0 or m > 600:
+                return {'ok': False, 'error': '时长不对，没改'}
+            newf['时长(分钟)'] = int(m)
+            cur['时长(分钟)'] = int(m)
+        if ch.get('amt') is not None and kind in ('喂奶', '吸奶'):
+            a = _numv(ch['amt'])
+            if a is None or a < 0 or a > 2000:
+                return {'ok': False, 'error': '数不对，没改'}
+            fld = '奶量(ml)' if kind == '喂奶' else '毫升(ml)'
+            newf[fld] = float(a)
+            cur[fld] = float(a)
+    if ch.get('mode') and kind == '喂奶':
+        m = str(ch['mode']).strip()
+        if m in ('亲喂', '瓶喂'):
+            newf['喂养方式'] = m
+            cur['喂养方式'] = m
+            if m == '亲喂' and ch.get('amt') is None and cur.get('奶量(ml)'):
+                # 从瓶喂改成亲喂：原来的毫升数不再成立，清掉（飞书 PUT null 即清空字段）
+                newf['奶量(ml)'] = None
+                cur['奶量(ml)'] = None
+    if ch.get('milk') and kind == '喂奶':
+        m = str(ch['milk']).strip()
+        m = {'母乳': '母乳', '配方奶': '配方奶', '奶粉': '配方奶', '配方': '配方奶'}.get(m, m if m in ('母乳', '配方奶') else None)
+        if m:
+            newf['奶种'] = m
+            cur['奶种'] = m
+    if ch.get('side') and kind in ('喂奶', '吸奶'):
+        s = str(ch['side']).strip()
+        s = {'左': '左侧', '左侧': '左侧', '右': '右侧', '右侧': '右侧', '双侧': '双侧', '两边': '双侧', '都': '双侧'}.get(s)
+        if s:
+            newf['侧别'] = s
+            cur['侧别'] = s
+    if ch.get('value') is not None and kind in ('体温', '体重', '身高'):
+        v = _numv(ch['value'])
+        fld = {'体温': '体温(℃)', '体重': '体重(kg)', '身高': '身高(cm)'}[kind]
+        lo, hi = {'体温': (30, 45), '体重': (0.3, 40), '身高': (20, 150)}[kind]
+        if v is None or not (lo <= v <= hi):
+            return {'ok': False, 'error': '数不对，没改'}
+        newf[fld] = float(v)
+        cur[fld] = float(v)
+    # 喂奶：没明说喂养方式、但数值变了 → 按「有毫升=瓶喂，有时长/侧别=亲喂」重新定
+    if kind == '喂奶' and '喂养方式' not in newf and ('奶量(ml)' in newf or '时长(分钟)' in newf):
+        m = '瓶喂' if cur.get('奶量(ml)') else ('亲喂' if (cur.get('时长(分钟)') or cur.get('侧别')) else None)
+        if m:
+            newf['喂养方式'] = m
+            cur['喂养方式'] = m
+    newf = {k: v for k, v in newf.items() if k in allowed}
+    if not newf:
+        return {'ok': False, 'error': '没说要改什么'}
+    r = api('PUT', f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records/{rid}', {'fields': newf})
+    if r.get('code') != 0:
+        return {'ok': False, 'error': f'飞书没改成功：{str(r)[:120]}'}
+    for k, v in newf.items():
+        cur[k] = v
+    x.clear()
+    x.update(cur)
+    print(f'改记录 {kind} {rid} {newf}', flush=True)
+    return {'ok': True, 'record_id': rid, 'kind': kind, 'changed': sorted(newf),
+            'summary': rec_summary(kind, x)}
+
+
+def delete_record(body):
+    """删一条记录（飞书里真删，回收站还能捞回来）。"""
+    rid = (body.get('record_id') or '').strip()
+    if not rid:
+        return {'ok': False, 'error': '缺少 record_id'}
+    x = _find_by_id(rid)
+    if not x:
+        kt = KIND_TABLE.get(_mod_kind(body.get('kind')))
+        _ensure_fresh([kt] if kt else list(TABLE_IDS))
+        x = _find_by_id(rid)
+    if not x:
+        return {'ok': False, 'error': '没找到这条记录，可能已经删了'}
+    tname, tid, kind = x['表'], TABLE_IDS[x['表']], eff_kind(x)
+    summ = rec_summary(kind, x)
+    r = {'code': -1, 'msg': 'no attempt'}
+    for attempt in range(3):
+        r = api('DELETE', f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records/{rid}')
+        if r.get('code') == 0:
+            break
+        time.sleep(0.5 * (attempt + 1))
+    if r.get('code') != 0:
+        # 飞书偶尔响应丢了但其实已经删掉（RemoteDisconnected）：回读确认一次，别误报没删成
+        rs = _read_table(tname, tid)
+        if rs is not None and not any(i.get('record_id') == rid for i in rs):
+            _store(tname, rs)
+            r = {'code': 0, 'msg': 'deleted (verified by re-read)'}
+        else:
+            return {'ok': False, 'error': f'飞书没删成功：{str(r)[:120]}'}
+    rows_ = (_tcache.get(tname) or {}).get('rows') or []
+    rows_[:] = [i for i in rows_ if i.get('record_id') != rid]
+    print(f'删记录 {kind} {rid} {summ}', flush=True)
+    return {'ok': True, 'record_id': rid, 'kind': kind, 'summary': summ}
+
+
 def build_timeline(days=30):
     """给时间轴页面取数：睡眠按段（含结束时间）、其余按时刻点。只读缓存，不压飞书。"""
     now = dt.datetime.now()
@@ -1121,7 +1484,14 @@ class H(BaseHTTPRequestHandler):
             self._send({'ok': False, 'error': 'bad json'}, 400)
             return
         try:
-            if self.path.startswith('/record'):
+            p = self.path.split('?')[0]
+            if p == '/record/find':
+                self._send(locate_record(body.get('kind'), body.get('at'), body.get('record_id')))
+            elif p == '/record/update':
+                self._send(update_record(body))
+            elif p == '/record/delete':
+                self._send(delete_record(body))
+            elif self.path.startswith('/record'):
                 self._send(create(body))
             elif self.path.startswith('/say'):
                 self._send(say(body.get('text') or ''))
