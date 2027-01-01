@@ -908,9 +908,9 @@ def serve():
             pong_base, pong_miss, last_in = ws.pongs, 0, time.time()
             last_probe, probe_id = 0, 0
             idle_limit = float(os.environ.get('XZ_IDLE_RECONNECT') or 600)
-            # 看门狗：主循环卡死在 SSL 读里（实测 21:57 之后 socket 读再也不返回，settimeout 也没把
-            # 它叫醒，整条连接静默失联 1.5 小时，云端调工具没人应答 → 记录失败）时，到点强制断开重连。
-            # 正常时 recv 每 45 秒超时一次会来 tick 一下，看门狗不会动手。
+            # 看门狗：云端每隔几十秒会发 WebSocket ping，ws.recv() 在内部收掉 ping/pong 并刷新
+            # ws.last_rx，所以「外层循环多久没转」不代表连接死了（之前按循环 tick 判，健康连接也会
+            # 每 2 分钟被误杀）。现在按 ws.last_rx：超过 120 秒一个帧都没收到 = 真失联，才断开重连。
             wd = {'tick': time.time(), 'stop': False}
 
             def _watchdog():
@@ -918,9 +918,9 @@ def serve():
                     time.sleep(5)
                     if wd['stop']:
                         return
-                    stuck = time.time() - wd['tick']
+                    stuck = time.time() - max(ws.last_rx, wd['tick'])
                     if stuck > 120:
-                        log(f'看门狗：连接 {int(stuck)} 秒没有任何收发动静（socket 卡住），强制断开重连')
+                        log(f'看门狗：连接 {int(stuck)} 秒没有收到任何帧（真失联），强制断开重连')
                         try:
                             ws.sock.shutdown(socket.SHUT_RDWR)
                         except Exception:

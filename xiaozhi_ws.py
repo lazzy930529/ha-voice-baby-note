@@ -12,6 +12,7 @@ import os
 import socket
 import ssl
 import struct
+import time
 import urllib.parse
 
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -28,6 +29,8 @@ class WS:
         self.sock = sock
         self._log = log or (lambda *a: None)
         self.pongs = 0        # 收到几个 pong：判断连接是不是"看着活着其实死了"
+        self.pings = 0        # 云端主动发来的 ping（会被 recv 内部消化掉）
+        self.last_rx = time.time()   # 最近一次收到任何帧（含 ping/pong）的时间：判断连接死活看它
 
     # ---------- 建连 ----------
 
@@ -123,9 +126,13 @@ class WS:
         chunks = []
         while True:
             fin, op, data = self._frame()
+            self.last_rx = time.time()
             if op == 0x8:
                 return None
             if op == 0x9:
+                self.pings += 1
+                if self.pings == 1:
+                    self._log('收到云端 WebSocket ping（连接活跃，巡检靠它）')
                 self._control(0xA, data)
                 continue
             if op == 0xA:
