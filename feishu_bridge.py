@@ -287,24 +287,43 @@ def _infer_feed_kind(x):
 
 
 def _read_table(name, tid):
-    """读一张表；空表的 items 可能是 null，必须兜住。读失败不拖垮其他表。"""
+    """读一张表（自动翻页，每页 200 条；表超过 200 行也不会漏最新记录）。空表的 items 可能是 null，必须兜住。"""
     items = []
-    for attempt in range(3):
-        try:
-            r = api('GET', f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records?page_size=200',
-                    timeout=25)
-            if r.get('code') in (1254607, 1254291, 1254002):
-                print(f'读表未就绪 {name}，重试', flush=True)
-                time.sleep(1.5 + attempt)
-                continue
-            if r.get('code') != 0:
-                print(f'读表失败 {name} {r}', flush=True)
+    page_token = None
+    seen_tokens = set()
+    while True:
+        got = None
+        for attempt in range(3):
+            try:
+                q = f'/bitable/v1/apps/{BASE_TOKEN}/tables/{tid}/records?page_size=200'
+                if page_token:
+                    q += f'&page_token={urllib.parse.quote(page_token)}'
+                r = api('GET', q, timeout=25)
+                if r.get('code') in (1254607, 1254291, 1254002):
+                    print(f'读表未就绪 {name}，重试', flush=True)
+                    time.sleep(1.5 + attempt)
+                    continue
+                if r.get('code') != 0:
+                    print(f'读表失败 {name} {r}', flush=True)
+                    if items:            # 已经拿到前面几页就先用着
+                        break
+                    return None
+                got = r.get('data') or {}
+                break
+            except Exception as e:
+                print(f'读表异常 {name} 第{attempt + 1}次 {e}', flush=True)
+                time.sleep(2 + attempt * 2)
+        if got is None:
+            if not items:
                 return None
-            items = (r.get('data') or {}).get('items') or []
             break
-        except Exception as e:
-            print(f'读表异常 {name} 第{attempt + 1}次 {e}', flush=True)
-            time.sleep(2 + attempt * 2)
+        items.extend(got.get('items') or [])
+        if not got.get('has_more'):
+            break
+        page_token = got.get('page_token')
+        if not page_token or page_token in seen_tokens:
+            break
+        seen_tokens.add(page_token)
     out = []
     for it in items:
         f = it.get('fields', {})
@@ -618,13 +637,20 @@ def create(payload):
         kind = '吸奶'          # 旧说法/旧自动化仍会传「泵奶」，统一按「吸奶」落库
     # 小爱把「吸奶」常听成「洗脸 / 洗奶 / 稀奶」：带毫升数、又不是宝宝，就按吸奶兜回来
     raw0 = payload.get('raw') or ''
-    if kind in ('其他', '喂奶') and re.search(r'(?:洗脸|洗奶|洗乃|稀奶|洗来|西来|吸赖)', raw0) \
-            and '毫升' in raw0 and not re.search(r'宝宝|宝贝|娃|孩子', raw0):
+    if kind in ('其他', '喂奶') and re.search(r'(?:洗脸|洗奶|洗乃|稀奶|洗来|西来|吸赖|新奶|西奶|心奶|辛奶|星奶|信奶)', raw0) \
+            and '毫升' in raw0 and not re.search(r'宝宝|宝贝|娃|孩子|悦悦|玥玥|月月', raw0):
         m0 = re.search(r'(\d{2,3})\s*毫升', raw0)
         if m0:
             print(f"吸奶兜底：{raw0} → 吸奶 {payload.get('amt') or m0.group(1)}ml", flush=True)
             payload = {**payload, 'kind': '吸奶', 'amt': payload.get('amt') or float(m0.group(1))}
             kind = '吸奶'
+    # 小智/小爱把「妈妈吸奶」误选成 record_feed（喂奶）时兜回来：
+    # 原话主语是妈妈/老婆、带多少毫升、又没有任何「宝宝/喂/喝/吃」的字眼 → 一定是吸奶
+    if kind == '喂奶' and payload.get('amt') and re.search(r'妈妈|老婆|媳妇|太太|宝妈|孩儿?他妈', raw0) \
+            and not re.search(r'宝宝|宝贝|娃|孩子|悦悦|玥玥|月月|喂|喝|吃', raw0):
+        print(f"吸奶兜底(妈妈主语)：{raw0} → 吸奶 {payload.get('amt')}ml", flush=True)
+        payload = {**payload, 'kind': '吸奶'}
+        kind = '吸奶'
     if kind == '醒来':
         return close_sleep(payload)
     when = payload.get('time')
@@ -729,7 +755,7 @@ def create(payload):
                 _tcache.setdefault(tname, {'rows': [], 'at': time.time()})['rows'].append(item)
                 ha_webhook('baby_feishu_record', {'type': kind, 'time': when_dt.strftime('%Y-%m-%d %H:%M')})
                 announce(payload, 'baby_ok', {'type': kind, 'time': when_norm})   # 只有真写成功了才出声确认
-                res = {'ok': True, 'record_id': rec.get('record_id'),
+                res = {'ok': True, 'record_id': rec.get('record_id'), 'kind': kind,
                        'table': tname, 'attempt': attempt}
                 if kind in ('喂奶', '辅食'):
                     # 睡着的时候吃奶/吃辅食 = 已经醒了，顺手把这一觉结束在那一刻
@@ -1038,6 +1064,52 @@ def locate_record(kind, at=None, record_id=None, days=3):
     return res
 
 
+def _move_record(x, want, ch):
+    """记错类型（喂奶↔吸奶）时整条挪表：在正确的表里新建一条，再删掉旧的。"""
+    old_kind = eff_kind(x)
+    old_rid = x['record_id']
+    raw = x.get('原话') or ''
+    t = to_dt(x.get('记录时间')) or dt.datetime.now()
+    if ch.get('time'):
+        nt = _parse_at(ch['time'], dt.datetime.now())
+        if not nt:
+            return {'ok': False, 'error': f'时间没听懂：{ch["time"]}'}
+        t = nt
+    amt = _numv(ch.get('amt')) if ch.get('amt') is not None else None
+    if amt is None:
+        amt = _numv(x.get('奶量(ml)') if old_kind == '喂奶' else x.get('毫升(ml)'))
+    minutes = ch.get('minutes') if ch.get('minutes') is not None else x.get('时长(分钟)')
+    side = ch.get('side') or x.get('侧别')
+    p = {'kind': want, 'time': t.strftime('%Y-%m-%d %H:%M'), 'source': '小智', 'raw': raw}
+    if amt:
+        p['amt'] = float(amt)
+    if minutes:
+        p['minutes'] = int(_numv(minutes) or 0)
+    if side:
+        p['side'] = side
+    if want == '吸奶':
+        if not amt or not (5 <= amt <= 500):
+            return {'ok': False, 'error': '改成吸奶得有毫升数（5~500），没改'}
+        p['amt'] = float(amt)
+    else:
+        p['milk'] = ch.get('milk') or '母乳'
+        if not (amt or minutes or side):
+            return {'ok': False, 'error': '改成喂奶需要奶量/时长/侧别至少一个，没改'}
+    r = create(p)
+    if not r.get('ok'):
+        return {'ok': False, 'error': r.get('error') or '新建没成功，没改'}
+    new_rid = r.get('record_id')
+    d = delete_record({'record_id': old_rid})
+    if not d.get('ok'):
+        delete_record({'record_id': new_rid})          # 删旧的失败 → 回滚新的，别留两条
+        return {'ok': False, 'error': d.get('error') or '新旧替换没完成，已还原'}
+    nx = _find_by_id(new_rid)
+    summ = rec_summary(want, nx) if nx else f'{want} {t:%H:%M}'
+    print(f'改类型 {old_kind}→{want} {old_rid}→{new_rid} {summ}', flush=True)
+    return {'ok': True, 'record_id': new_rid, 'kind': want, 'moved_from': old_kind,
+            'changed': ['类型'], 'summary': summ}
+
+
 def update_record(body):
     """改一条记录。body: {record_id, set: {amt/minutes/mode/milk/side/value/time/end}}，只改传了的字段。"""
     rid = (body.get('record_id') or '').strip()
@@ -1057,6 +1129,11 @@ def update_record(body):
     if not x:
         return {'ok': False, 'error': '没找到这条记录，可能已经删了'}
     tname, tid, kind = x['表'], TABLE_IDS[x['表']], eff_kind(x)
+    want = _mod_kind(body.get('kind'))
+    if want and want != kind:
+        if {kind, want} == {'喂奶', '吸奶'}:
+            return _move_record(x, want, ch)
+        return {'ok': False, 'error': f'这条是{kind}记录，不是{want}，没改（只支持喂奶↔吸奶改类型）'}
     allowed = set(TABLE_FIELDS.get(tname, []))
     now = dt.datetime.now()
     cur = dict(x)

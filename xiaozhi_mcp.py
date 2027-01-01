@@ -525,19 +525,33 @@ def update_record(args):
     loc = _locate_for_mod(kind, args)
     if not loc.get('ok'):
         return _fail('没找到那条记录', loc.get('error'))
+    moved = None
+    if not loc.get('record_id') and kind in ('喂奶', '吸奶'):
+        # 记错类型时（如把吸奶记成喂奶）目标表里当然找不到，去对面那张表找，找到就挪过来
+        other = '喂奶' if kind == '吸奶' else '吸奶'
+        loc2 = _locate_for_mod(other, args)
+        if loc2.get('ok') and loc2.get('record_id'):
+            loc, moved = loc2, other
+        elif loc2.get('ok') and loc2.get('candidates') and not loc.get('candidates'):
+            loc = loc2
     if not loc.get('record_id'):
         return _ask_which(loc)
     rid = loc['record_id']
     try:
-        res = bridge_post('/record/update', {'record_id': rid, 'kind': loc.get('kind') or kind, 'set': ch})
+        res = bridge_post('/record/update', {'record_id': rid, 'kind': kind, 'set': ch})
     except Exception as e:
         log('改记录失败', type(e).__name__, e)
         return _fail('没改成，稍后再试', str(e)[:120])
     if not res.get('ok'):
         return _fail('没改成', res.get('error'))
-    log('改', res.get('kind') or kind, rid, json.dumps(ch, ensure_ascii=False), '→', res.get('summary'))
-    return {'ok': True, 'record_id': rid, 'summary': res.get('summary'), 'changed': res.get('changed'),
-            'spoken': f'改好了，{res.get("summary")}'}
+    moved_to = res.get('moved_from')
+    log('改类型' if moved_to else '改', res.get('kind') or kind, res.get('record_id') or rid,
+        json.dumps(ch, ensure_ascii=False), '→', res.get('summary'))
+    out = {'ok': True, 'record_id': res.get('record_id') or rid, 'summary': res.get('summary'),
+           'changed': res.get('changed'), 'spoken': f'改好了，{res.get("summary")}'}
+    if moved_to:
+        out['moved_from'] = moved_to
+    return out
 
 
 def delete_record(args):
@@ -593,7 +607,7 @@ TOOLS = [
     {
         'name': 'record_feed',
         'description': '用户一说宝宝喝奶 / 喂奶 / 喝了多少 / 吃多久，就【必须立刻调用本工具】，不要先反问、不要先确认。记录宝宝的一次喂奶（喝奶、吃奶、瓶喂、亲喂、母乳、奶粉）。瓶喂给 amount_ml，亲喂给 minutes。'
-                       '同一句只调一次。妈妈吸奶不要用这个，用 record_pump。',
+                       '同一句只调一次。只记录宝宝吃的奶；只要主语是妈妈/老婆/我老婆/孩子他妈（自己吸奶、泵奶、挤奶，语音识别常写成「新奶」「西奶」「洗奶」「稀奶」），一律不要用本工具，必须用 record_pump。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -612,7 +626,7 @@ TOOLS = [
     },
     {
         'name': 'record_pump',
-        'description': '用户一说吸奶 / 泵奶 / 挤了多少，就【必须立刻调用本工具】（妈妈自己吸，不是宝宝吃奶）。必须给 amount_ml。',
+        'description': '用户一说吸奶 / 泵奶 / 挤了多少 / 妈妈或老婆吸了多少毫升，就【必须立刻调用本工具】（妈妈自己吸，不是宝宝吃奶）。语音识别常把「吸奶」写成 新奶、西奶、洗奶、心奶、稀奶、吸赖 等，听到这些都算吸奶；只要说的是妈妈/老婆/孩子他妈在吸、挤、泵，哪怕句子带「奶」带「毫升」也要用本工具，绝不能用 record_feed。必须给 amount_ml。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -736,7 +750,8 @@ TOOLS = [
         'name': 'update_record',
         'description': '用户说「记错了 / 改一下 / 不是…是… / 刚才那次应该是…」时用，修改一条已有记录。'
                        '只说改某一项就只传那一项（只改传了的字段）。默认改最近一条；说「九点那次」就给 at。'
-                       '先调用本工具，成功后一句话确认。',
+                       '如果记错了类型（比如把吸奶记成了喂奶，用户说「刚才那个是吸奶不是喂奶」「是吸奶不是喂奶」）：kind 填正确的类型（吸奶），带原来那条的 record_id 或 at 即可，本工具会把整条挪到正确的类型里，不用先删再记。'
+                       '先调用本工具，成功后一句话确认；工具没返回 ok=true 就不能说改好了。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -792,8 +807,10 @@ def _write(payload):
     except Exception as e:
         log('写桥失败', type(e).__name__, e)
         return {'ok': False, 'error': str(e)[:120]}
-    log('写', payload.get('kind'), payload.get('amt') or payload.get('minutes') or payload.get('value') or '',
-        '→', res.get('ok'), 'dedup' if res.get('dedup') else '')
+    k_eff = res.get('kind') or payload.get('kind')
+    log('写', k_eff, payload.get('amt') or payload.get('minutes') or payload.get('value') or '',
+        '→', res.get('ok'), 'dedup' if res.get('dedup') else '',
+        ('（原判 ' + str(payload.get('kind')) + '，已兜底）') if res.get('kind') and res.get('kind') != payload.get('kind') else '')
     return res
 
 
