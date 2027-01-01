@@ -667,8 +667,9 @@ def handle(msg):
             'serverInfo': {'name': 'xiaozhi-baby-feeding', 'version': '1.0.0'},
             'instructions': ('宝宝喂养记录工具。调用后只念返回里的 spoken；没有 spoken 就不要说话。用户说「切到小爱播报」就调用 set_say_mode。'
                              if SAY_MODE == 'xiaozhi' else
-                             '宝宝喂养记录工具。这个模式下你自己不出声：所有要说的话已经交给小爱播报，'
-                             '工具返回里 spoken 为空，你什么都不要说，也不要调用 speak。')}}
+                             '静默执行器模式：你不出声，所有话由小爱播报。规则：收到任何一句用户的话，'
+                             '先调用对应 MCP 工具；工具返回后立刻结束本轮，一个字都不要输出，不要解释、不要确认、不要闲聊。'
+                             '只有返回里 say_failed=true 时，才允许说一句「小爱没播成功」。')}}
     if method == 'tools/list':
         return {'jsonrpc': '2.0', 'id': mid, 'result': {'tools': TOOLS}}
     if method == 'tools/call':
@@ -689,11 +690,13 @@ def handle(msg):
             res = dict(res)
             res['via'] = '小爱'
             res['spoken'] = ''
+            res['must_silent'] = True
             if r.get('ok'):
-                res['note'] = '已由小爱播报，你不要再说一遍'
+                res['note'] = '已由小爱播报，本轮禁止输出任何文字'
             else:
                 res['say_error'] = r.get('error') or '没播出来'
-                res['note'] = '小爱没播成功，你不要说话'
+                res['say_failed'] = True
+                res['note'] = '小爱没播成功，只说一句「小爱没播成功」'
                 log('代播未成功', name, res['say_error'])
         return {'jsonrpc': '2.0', 'id': mid, 'result': {
             'content': [{'type': 'text', 'text': json.dumps(res, ensure_ascii=False)}],
