@@ -726,8 +726,10 @@ def _single_instance():
     import fcntl
     path = os.environ.get('XZ_LOCK') or '/tmp/xiaozhi_mcp.lock'
     try:
-        fh = open(path, 'w')
+        fh = open(path, 'a+')          # 用 a+ 而不是 w：加锁失败时别把别的进程写的 pid 清掉
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fh.seek(0)
+        fh.truncate()
         fh.write(str(os.getpid()))
         fh.flush()
         return fh
