@@ -484,7 +484,7 @@ def query_today(args):
 TOOLS = [
     {
         'name': 'record_feed',
-        'description': '记录宝宝的一次喂奶（喝奶、吃奶、瓶喂、亲喂、母乳、奶粉）。瓶喂给 amount_ml，亲喂给 minutes。'
+        'description': '用户一说宝宝喝奶 / 喂奶 / 喝了多少 / 吃多久，就【必须立刻调用本工具】，不要先反问、不要先确认。记录宝宝的一次喂奶（喝奶、吃奶、瓶喂、亲喂、母乳、奶粉）。瓶喂给 amount_ml，亲喂给 minutes。'
                        '同一句只调一次。妈妈吸奶不要用这个，用 record_pump。',
         'inputSchema': {
             'type': 'object',
@@ -504,7 +504,7 @@ TOOLS = [
     },
     {
         'name': 'record_pump',
-        'description': '记录妈妈吸奶/泵奶/挤奶的量（不是宝宝吃奶）。必须给 amount_ml。',
+        'description': '用户一说吸奶 / 泵奶 / 挤了多少，就【必须立刻调用本工具】（妈妈自己吸，不是宝宝吃奶）。必须给 amount_ml。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -519,7 +519,7 @@ TOOLS = [
     },
     {
         'name': 'record_solid',
-        'description': '记录辅食或喝水。说吃了什么就给 food，说喝了多少水就给 water_ml。',
+        'description': '用户一说吃了什么 / 喝了多少水，就【必须立刻调用本工具】。记录辅食或喝水。说吃了什么就给 food，说喝了多少水就给 water_ml。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -533,7 +533,7 @@ TOOLS = [
     },
     {
         'name': 'record_diaper',
-        'description': '记录尿尿或便便（换尿布、拉臭臭）。',
+        'description': '用户一说尿了 / 拉了 / 臭臭 / 换尿布，就【必须立刻调用本工具】。记录尿尿或便便。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -546,7 +546,7 @@ TOOLS = [
     },
     {
         'name': 'record_sleep',
-        'description': '记录睡觉。说「睡了」用 action=start；说「醒了」用 action=end；直接说「睡了40分钟」用 action=start 加 minutes。',
+        'description': '用户一说睡了 / 醒了 / 哄睡 / 睡着多久，就【必须立刻调用本工具】。记录睡觉。说「睡了」用 action=start；说「醒了」用 action=end；直接说「睡了40分钟」用 action=start 加 minutes。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -560,7 +560,7 @@ TOOLS = [
     },
     {
         'name': 'record_spit',
-        'description': '记录吐奶、溢奶、喷奶。',
+        'description': '用户一说吐奶 / 溢奶 / 喷奶，就【必须立刻调用本工具】。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -572,7 +572,7 @@ TOOLS = [
     },
     {
         'name': 'record_growth',
-        'description': '记录体温、体重、身高。体温单位 ℃，体重 kg，身高 cm。',
+        'description': '用户一说体温几度 / 体重多少 / 身高多少，就【必须立刻调用本工具】。体温单位 ℃，体重 kg，身高 cm。',
         'inputSchema': {
             'type': 'object',
             'properties': {
