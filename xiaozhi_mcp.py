@@ -669,9 +669,9 @@ def handle(msg):
             'serverInfo': {'name': 'xiaozhi-baby-feeding', 'version': '1.0.0'},
             'instructions': ('宝宝喂养记录工具。调用后只念返回里的 spoken；没有 spoken 就不要说话。用户说「切到小爱播报」就调用 set_say_mode。'
                              if SAY_MODE == 'xiaozhi' else
-                             '静默执行器模式：你不出声，所有话由小爱播报。规则：收到任何一句用户的话，'
-                             '先调用对应 MCP 工具；工具返回后立刻结束本轮，一个字都不要输出，不要解释、不要确认、不要闲聊。'
-                             '只有返回里 say_failed=true 时，才允许说一句「小爱没播成功」。')}}
+                             '宝宝喂养记录工具。这个模式下播报交给小爱：收到用户的话，先判断是不是记录或查询，'
+                             '是就立刻调用对应 MCP 工具（这一步必须做，不能跳过）；工具返回后不要复述播报内容，'
+                             '顶多说一句极短的话；闲聊可以简短回应，不要长篇。')}}
     if method == 'tools/list':
         return {'jsonrpc': '2.0', 'id': mid, 'result': {'tools': TOOLS}}
     if method == 'tools/call':
