@@ -765,23 +765,53 @@ def _mod_kind(k):
     return MOD_ALIAS.get(k, k)
 
 
+_PERIOD_CLOCK = {'凌晨': (0, 6), '早上': (5, 9), '早晨': (5, 9), '清晨': (5, 9),
+                 '上午': (6, 12), '中午': (11, 14), '下午': (12, 18), '傍晚': (17, 19),
+                 '晚上': (18, 24), '晚间': (18, 24), '夜里': (18, 24), '夜晚': (18, 24),
+                 '半夜': (22, 30), '深夜': (22, 30),
+                 '早': (5, 9), '午': (11, 14), '晚': (18, 24), '夜': (18, 24)}
+_PERIOD_KEYS = sorted(_PERIOD_CLOCK, key=len, reverse=True)
+_PM_WORDS = ('下午', '傍晚', '晚上', '晚间', '夜里', '夜晚', '晚', '夜')
+
+
+def _split_day(s):
+    """剥掉开头/中间的日子词，返回 (相对今天的天数 或 None, 剩余文本)。"""
+    for w, off in (('大前天', -3), ('前天', -2), ('昨天', -1)):
+        if w in s:
+            return off, s.replace(w, '', 1).strip()
+    if s.startswith('昨'):
+        return -1, s[1:].strip()
+    for w, off in (('今天', 0), ('今日', 0)):
+        if w in s:
+            return off, s.replace(w, '', 1).strip()
+    if s.startswith('今'):
+        return 0, s[1:].strip()
+    return None, s
+
+
+def _period_in(rest):
+    """剩余文本里含哪个时段词（取最长匹配，避免「下午」被「午」抢掉）。"""
+    for k in _PERIOD_KEYS:
+        if k in rest:
+            return k
+    return None
+
+
 def _parse_at(v, now=None):
-    """把口语时间落成 datetime：'09:16' / '9:05' / '09:16:30' / '2027-01-01 09:16' / '今天 9:16' / '昨天 21:00'。
+    """把口语时间落成一个具体时刻：'09:16' / '9点05' / '09:16:30' / '2027-01-01 09:16' /
+    '今天 9:16' / '昨天 21:00' / '下午3:05' / '昨晚9点'。
     只给 HH:MM 时取最近的那个时刻（比现在晚 10 分钟以上就算昨天）。看不懂返回 None。"""
     if not v:
         return None
     now = now or dt.datetime.now()
     s = str(v).strip().replace('点', ':').replace('时', ':').replace('：', ':')
     s = re.sub(r'[分秒]$', '', s)
-    day_off = 0
-    if s.startswith('今天'):
-        s = s[2:].strip()
-    elif s.startswith('昨天'):
-        day_off = -1
-        s = s[2:].strip()
-    elif s.startswith('前天'):
-        day_off = -2
-        s = s[2:].strip()
+    day_off, s = _split_day(s)
+    period = None
+    for k in _PERIOD_KEYS:               # 带时段前缀的时刻：下午3:05 / 昨晚9:00
+        if s.startswith(k):
+            period, s = k, s[len(k):].strip()
+            break
     m = re.match(r'^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})[ T](\d{1,2}):?(\d{2})?$', s)
     if m:
         try:
@@ -794,15 +824,50 @@ def _parse_at(v, now=None):
         h, mi = int(m.group(1)), int(m.group(2) or 0)
         if h > 23 or mi > 59:
             return None
-        base = (now + dt.timedelta(days=day_off)).date()
+        if period in _PM_WORDS and h < 12:
+            h += 12
+        elif period == '中午' and h < 11:
+            h += 12
+        elif period in ('凌晨', '半夜', '深夜') and h == 12:
+            h = 0
+        base = (now + dt.timedelta(days=day_off or 0)).date()
         t = dt.datetime.combine(base, dt.time(h, mi))
-        if t > now + dt.timedelta(minutes=10):
+        if day_off is None and period is None and t > now + dt.timedelta(minutes=10):
             t -= dt.timedelta(days=1)        # 说「23:50」而现在才 00:10 → 是昨晚
         return t
     try:
         return to_dt(str(v))
     except Exception:
         return None
+
+
+def _parse_window(v, now=None):
+    """模糊时段落成区间：'昨天下午' / '昨晚' / '今天上午' / '昨天' / '半夜'。
+    返回 (start, end, 中文标签)，区间左闭右开；识别不了返回 None。"""
+    if not v:
+        return None
+    now = now or dt.datetime.now()
+    s = str(v).strip().replace('：', ':')
+    day_off, rest = _split_day(s)
+    period = _period_in(rest) if rest else None
+    if day_off is None and period is None:
+        return None
+    day_off = day_off or 0
+    base = (now + dt.timedelta(days=day_off)).replace(hour=0, minute=0, second=0, microsecond=0)
+    if period is None:                    # 只说了「昨天」→ 整天
+        start, end = base, base + dt.timedelta(days=1)
+        label = ''
+    else:
+        h1, h2 = _PERIOD_CLOCK[period]
+        start, end = base + dt.timedelta(hours=h1), base + dt.timedelta(hours=h2)
+        label = period
+        # 凌晨说「半夜/深夜」多半指刚过去的那晚，不是今晚
+        if period in ('半夜', '深夜') and now.hour < 12 and day_off == 0:
+            start -= dt.timedelta(days=1)
+            end -= dt.timedelta(days=1)
+    dayname = {0: '今天', -1: '昨天', -2: '前天', -3: '大前天'}.get(day_off, f'{abs(day_off)}天前')
+    label = {'早': '早上', '午': '中午', '晚': '晚上', '夜': '晚上'}.get(label, label)
+    return start, end, dayname + label
 
 
 def rec_summary(kind, x):
@@ -868,6 +933,27 @@ def _ensure_fresh(tnames, max_age=90):
     return bool(stale)
 
 
+def _pick_by_moment(kind, pool, target, cand):
+    """按具体时刻就近匹配：≤25 分钟且不歧义才选中；同一时刻 6 分钟内有多条算歧义。"""
+    pool = sorted(pool, key=lambda p: abs((p[0] - target).total_seconds()))
+    t0, x0 = pool[0]
+    diff = abs((t0 - target).total_seconds()) / 60.0
+    # 只有和最近那条时间几乎一样（6 分钟内）的才算歧义，否则选最近的那条：
+    # 例如 14:11 和 14:20 两条，说「14:20」应该直接命中 14:20 那条
+    tied = [cand(t, x) for t, x in pool
+            if abs((t - t0).total_seconds()) <= 360 and abs((t - target).total_seconds()) / 60.0 <= 25]
+    if diff <= 25 and len(tied) == 1:
+        return {'ok': True, 'record_id': x0.get('record_id'), 'kind': kind, 'table': x0['表'],
+                'at': t0.isoformat(timespec='minutes'), 'summary': rec_summary(kind, x0),
+                'raw': x0.get('原话') or '', 'how': f'按时间就近匹配（差{int(round(diff))}分钟）'}
+    if diff <= 25 and len(tied) > 1:
+        return {'ok': True, 'found': len(tied), 'ambiguous': True, 'kind': kind,
+                'reason': f'{target.strftime("%H:%M")} 附近有好几条{kind}', 'candidates': tied[:4]}
+    return {'ok': True, 'found': 0, 'kind': kind,
+            'reason': f'{target.strftime("%H:%M")} 附近没有{kind}记录',
+            'candidates': [cand(t, x) for t, x in pool[:3]]}
+
+
 def _pick_located(kind, pool, at, days, now):
     """从候选行里挑出用户说的那条；挑不出来就返回候选列表。"""
     def cand(t, x):
@@ -878,25 +964,29 @@ def _pick_located(kind, pool, at, days, now):
         return {'ok': True, 'found': 0, 'kind': kind, 'reason': f'还没有{kind}记录'}
     if at:
         target = _parse_at(at, now)
-        if not target:
-            return {'ok': False, 'error': f'时间没听懂：{at}'}
-        pool.sort(key=lambda p: abs((p[0] - target).total_seconds()))
-        t0, x0 = pool[0]
-        diff = abs((t0 - target).total_seconds()) / 60.0
-        # 只有和最近那条时间几乎一样（6 分钟内）的才算歧义，否则选最近的那条：
-        # 例如 14:11 和 14:20 两条，说「14:20」应该直接命中 14:20 那条
-        tied = [cand(t, x) for t, x in pool
-                if abs((t - t0).total_seconds()) <= 360 and abs((t - target).total_seconds()) / 60.0 <= 25]
-        if diff <= 25 and len(tied) == 1:
-            return {'ok': True, 'record_id': x0.get('record_id'), 'kind': kind, 'table': x0['表'],
-                    'at': t0.isoformat(timespec='minutes'), 'summary': rec_summary(kind, x0),
-                    'raw': x0.get('原话') or '', 'how': f'按时间就近匹配（差{int(round(diff))}分钟）'}
-        if diff <= 25 and len(tied) > 1:
-            return {'ok': True, 'found': len(tied), 'ambiguous': True, 'kind': kind,
-                    'reason': f'{target.strftime("%H:%M")} 附近有好几条{kind}', 'candidates': tied[:4]}
-        return {'ok': True, 'found': 0, 'kind': kind,
-                'reason': f'{target.strftime("%H:%M")} 附近没有{kind}记录',
-                'candidates': [cand(t, x) for t, x in pool[:3]]}
+        if target:
+            return _pick_by_moment(kind, pool, target, cand)
+        win = _parse_window(at, now)
+        if win:
+            start, end, label = win
+            inside = sorted([(t, x) for t, x in pool if start <= t < end], key=lambda p: p[0])
+            if len(inside) == 1:
+                t0, x0 = inside[0]
+                return {'ok': True, 'record_id': x0.get('record_id'), 'kind': kind, 'table': x0['表'],
+                        'at': t0.isoformat(timespec='minutes'), 'summary': rec_summary(kind, x0),
+                        'raw': x0.get('原话') or '', 'how': f'按{label}时段匹配'}
+            if len(inside) > 1:
+                return {'ok': True, 'found': len(inside), 'ambiguous': True, 'kind': kind,
+                        'reason': f'{label}有{len(inside)}条{kind}',
+                        'candidates': [cand(t, x) for t, x in inside[-4:]]}
+            near = sorted(pool, key=lambda p: min(abs((p[0] - start).total_seconds()),
+                                                  abs((p[0] - end).total_seconds())))
+            return {'ok': True, 'found': 0, 'kind': kind,
+                    'reason': f'{label}没有{kind}记录',
+                    'candidates': [cand(t, x) for t, x in near[:3]]}
+        # 时间完全没听懂：不一口回死，把该类最近 3 条摆出来让用户挑
+        return {'ok': True, 'found': 0, 'kind': kind, 'reason': f'没听懂时间「{at}」',
+                'candidates': [cand(t, x) for t, x in sorted(pool, key=lambda p: p[0], reverse=True)[:3]]}
     # 没给时间：最近一条（只认最近 days 天）
     recent = [(t, x) for t, x in pool if t >= now - dt.timedelta(days=days)]
     if not recent:

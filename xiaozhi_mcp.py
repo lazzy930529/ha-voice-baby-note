@@ -740,7 +740,7 @@ TOOLS = [
             'type': 'object',
             'properties': {
                 'kind': {'type': 'string', 'enum': MOD_KINDS, 'description': '要改哪一类记录。'},
-                'at': {'type': 'string', 'description': '要改的那条大概几点，格式 HH:MM（如 "09:16"）；说「昨天九点」给 "昨天 09:00"。用户没说哪一条就不填（=最近一条）。'},
+                'at': {'type': 'string', 'description': '要改的那条什么时候的，格式 HH:MM（如 "09:16"）；带日子/时段也行：「昨天 09:00」「昨晚 21:00」「昨天下午」「昨晚」。用户没说哪一条就不填（=最近一条）。'},
                 'record_id': {'type': 'string', 'description': '工具返回候选列表后用户选定的那条，原样填回来。'},
                 'amt': {'type': 'number', 'description': '改成多少毫升（喂奶/吸奶）。'},
                 'minutes': {'type': 'integer', 'description': '改成多少分钟（喂奶/吸奶时长；睡眠则是睡了多少分钟，会自动倒推结束时间）。'},
@@ -763,7 +763,7 @@ TOOLS = [
             'type': 'object',
             'properties': {
                 'kind': {'type': 'string', 'enum': MOD_KINDS, 'description': '要删哪一类记录。'},
-                'at': {'type': 'string', 'description': '要删的那条大概几点，格式 HH:MM（如 "09:16"）。没说哪一条就不填（=最近一条）。'},
+                'at': {'type': 'string', 'description': '要删的那条什么时候的，格式 HH:MM（如 "09:16"）；带日子/时段也行：「昨天 09:00」「昨晚」「昨天下午」。没说哪一条就不填（=最近一条）。'},
                 'record_id': {'type': 'string', 'description': '第一次调用返回的 record_id；确认阶段原样带上。'},
                 'confirm': {'type': 'boolean', 'description': '只有用户明确确认删除之后才传 true。第一次调用不要传。'}
             },
