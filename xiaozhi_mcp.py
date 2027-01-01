@@ -717,7 +717,31 @@ def handle(msg):
     return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': 'method not found: ' + method}}
 
 
+def _single_instance():
+    """同 token 只允许一个进程连接接入点。
+
+    踩过：残留的调试进程也用同一个 token 连着，云端会把工具调用分散派给不同的连，
+    那个进程是 DRY 的，照样回 ok:true —— 结果就是「说记好了，飞书里没有」。
+    """
+    import fcntl
+    path = os.environ.get('XZ_LOCK') or '/tmp/xiaozhi_mcp.lock'
+    try:
+        fh = open(path, 'w')
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fh.write(str(os.getpid()))
+        fh.flush()
+        return fh
+    except Exception:
+        log('★ 已有另一个小智 MCP 进程连着同一个接入点，本进程退出。')
+        log('  同 token 多开会把云端调用分散给不同进程，其中若有 DRY 进程就会「说记好了但没记上」。')
+        log('  排查：ps aux | grep xiaozhi_mcp')
+        return None
+
+
 def serve():
+    _lock = _single_instance()
+    if _lock is None:
+        return 3
     if not ENDPOINT:
         log('没有配置小智接入点（bridge_config.json → xiaozhi.endpoint），先按 --check 看缺什么')
         return 2

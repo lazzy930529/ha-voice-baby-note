@@ -73,6 +73,17 @@ if ! "$DOCKER" ps --format '{{.Names}}' 2>/dev/null | /usr/bin/grep -qx "$CONTAI
   fi
 fi
 
+# ---------- 3. 小智 MCP 服务 ----------
+XZ_LABEL="${XZ_LABEL:-com.baby.xiaozhi-mcp}"
+XZ_CNT="$(/bin/ps -ax -o command | /usr/bin/grep -c '[x]iaozhi_mcp.py')"
+if [ "$XZ_CNT" = "0" ]; then
+  log "小智服务没在跑 → kickstart"
+  /bin/launchctl kickstart -k "gui/$UID_NUM/$XZ_LABEL" >>"$LOG" 2>&1
+elif [ "$XZ_CNT" -gt 1 ]; then
+  log "发现 $XZ_CNT 个小智进程（同 token 会被云端分散派发，可能丢记录）：$(/bin/ps -ax -o pid=,command= | /usr/bin/grep '[x]iaozhi_mcp.py' | tr '\n' ' ')"
+  notify "检测到多个小智进程，可能丢记录"
+fi
+
 # 日志超过 2000 行时截断
 if [ -f "$LOG" ] && [ "$(wc -l <"$LOG")" -gt 2000 ]; then
   tail -n 500 "$LOG" >"$LOG.tmp" && mv "$LOG.tmp" "$LOG"
