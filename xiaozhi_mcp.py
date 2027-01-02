@@ -220,6 +220,8 @@ def set_say_mode(args):
 # ---------------- 记录类工具 ----------------
 
 def record_feed(args):
+    if (args.get('who') or '').strip() == '妈妈':
+        return record_pump(args)          # 吸奶并进同一个入口：模型不用再单独找 record_pump
     ml = _num(args.get('amount_ml'))
     mins = _num(args.get('minutes'))
     milk = args.get('milk') if args.get('milk') in ('母乳', '配方奶') else None
@@ -627,11 +629,13 @@ def delete_record(args):
 TOOLS = [
     {
         'name': 'record_feed',
-        'description': '用户一说宝宝喝奶 / 喂奶 / 喝了多少 / 吃多久，意图明确时就【必须立刻调用本工具】（听不准、有歧义、缺关键数字就先反问一句，别猜着调工具），不要先反问、不要先确认。记录宝宝的一次喂奶（喝奶、吃奶、瓶喂、亲喂、母乳、奶粉）。瓶喂给 amount_ml，亲喂给 minutes。'
-                       '同一句只调一次。只记录宝宝吃的奶；只要主语是妈妈/老婆/我老婆/孩子他妈（自己吸奶、泵奶、挤奶，语音识别常写成「新奶」「西奶」「洗奶」「稀奶」），一律不要用本工具，必须用 record_pump。',
+        'description': '记录宝宝一次喂奶（喝奶、吃奶、瓶喂、亲喂、母乳、奶粉）或妈妈一次吸奶。意图明确时就【必须立刻调用本工具】（听不准、有歧义、缺关键数字就先反问一句，别猜着调）。'
+                       '宝宝喝奶 → who 填「宝宝」或不填，瓶喂给 amount_ml，亲喂给 minutes；'
+                       '妈妈/老婆/孩子他妈自己吸奶、泵奶、挤奶（语音识别常写成 新奶、西奶、洗奶、心奶、稀奶）→ who 填「妈妈」，amount_ml 必填。同一句只调一次。',
         'inputSchema': {
             'type': 'object',
             'properties': {
+                'who': {'type': 'string', 'enum': ['宝宝', '妈妈'], 'description': '谁：宝宝喝奶=宝宝（不填默认）；妈妈/老婆吸奶、泵奶、挤奶=妈妈（记到吸奶）。'},
                 'mode': {'type': 'string', 'enum': ['瓶喂', '亲喂'],
                          'description': '说了毫升就是瓶喂，说了分钟或哪一侧就是亲喂。没说明就别填。'},
                 'milk': {'type': 'string', 'enum': ['母乳', '配方奶'],
@@ -643,21 +647,6 @@ TOOLS = [
                 'raw_text': {'type': 'string', 'description': '用户的原话，原样放进来，便于核对。'}
             },
             'required': []
-        }
-    },
-    {
-        'name': 'record_pump',
-        'description': '用户一说吸奶 / 泵奶 / 挤了多少 / 妈妈或老婆吸了多少毫升，意图明确时就【必须立刻调用本工具】（听不准、有歧义、缺关键数字就先反问一句，别猜着调工具）（妈妈自己吸，不是宝宝吃奶）。语音识别常把「吸奶」写成 新奶、西奶、洗奶、心奶、稀奶、吸赖 等，听到这些都算吸奶；只要说的是妈妈/老婆/孩子他妈在吸、挤、泵，哪怕句子带「奶」带「毫升」也要用本工具，绝不能用 record_feed。必须给 amount_ml。',
-        'inputSchema': {
-            'type': 'object',
-            'properties': {
-                'amount_ml': {'type': 'number', 'description': '吸出的毫升数。'},
-                'side': {'type': 'string', 'enum': ['左', '右', '双侧'], 'description': '哪一侧，说了才填。'},
-                'minutes': {'type': 'integer', 'description': '吸了多久（分钟），说了才填。'},
-                'minutes_ago': {'type': 'integer', 'description': '多少分钟前。'},
-                'raw_text': {'type': 'string', 'description': '用户原话。'}
-            },
-            'required': ['amount_ml']
         }
     },
     {
