@@ -631,7 +631,8 @@ TOOLS = [
         'name': 'record_feed',
         'description': '记录宝宝一次喂奶（喝奶、吃奶、瓶喂、亲喂、母乳、奶粉）或妈妈一次吸奶。意图明确时就【必须立刻调用本工具】（听不准、有歧义、缺关键数字就先反问一句，别猜着调）。'
                        '宝宝喝奶 → who 填「宝宝」或不填，瓶喂给 amount_ml，亲喂给 minutes；'
-                       '妈妈/老婆/孩子他妈自己吸奶、泵奶、挤奶（语音识别常写成 新奶、西奶、洗奶、心奶、稀奶）→ who 填「妈妈」，amount_ml 必填。同一句只调一次。',
+                       '妈妈/老婆/孩子他妈自己吸奶、泵奶、挤奶（语音识别常写成 新奶、西奶、洗奶、心奶、稀奶）→ who 填「妈妈」，amount_ml 必填。同一句只调一次。'
+                       '例：「宝宝喝了一百二」→ amount_ml=120；「妈妈新奶90毫升」→ who=妈妈, amount_ml=90；「左边亲喂15分钟」→ minutes=15, side=左。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -808,6 +809,8 @@ for _t in TOOLS:
             _req = _t['inputSchema'].setdefault('required', [])
             if 'raw_text' not in _req:
                 _req.append('raw_text')
+        if '同一句只调一次' not in _t['description']:
+            _t['description'] += '同一句只调一次。'
 
 HANDLERS = {
     'record_feed': record_feed, 'record_pump': record_pump, 'record_solid': record_solid,
@@ -954,7 +957,7 @@ def handle(msg):
             'protocolVersion': params.get('protocolVersion') or PROTO,
             'capabilities': {'tools': {'listChanged': False}},
             'serverInfo': {'name': 'xiaozhi-baby-feeding', 'version': '1.0.0'},
-            'instructions': ('宝宝喂养记录工具。干活模式：先判意图——类型和数字都听准了才调工具；听不准、分不清主语/类型、缺数字、一句话两件事就先反问一句，别猜着调。工具返回 need_confirm 表示还没记：把 spoken 原样问用户，等用户确认后用相同参数加 confirmed=true 再调一次。记成功后只用一句话确认（不解释、不复述）。闲聊时才多说两句。用户说「切到小爱播报」就调用 set_say_mode。用户要改或删记录时用 update_record / delete_record（删除必须先确认再删）。'
+            'instructions': ('宝宝喂养记录工具。干活模式：先判意图——类型和数字都听准了才调工具；听不准、分不清主语/类型、缺数字、一句话两件事就先反问一句，别猜着调。工具返回 need_confirm 表示还没记：把 spoken 原样问用户，等用户确认后用相同参数加 confirmed=true 再调一次。记成功后只用一句话确认（不解释、不复述）。闲聊时才多说两句。用户要切换谁来播报、要改或删记录，就按工具列表里对应工具的说明调用（删除必须先确认再删）。工具叫什么、怎么传参，一律以工具列表为准，不要凭记忆编名字。'
                              if SAY_MODE == 'xiaozhi' else
                              '宝宝喂养记录工具。这个模式下播报交给小爱：收到用户的话，先判断是不是记录或查询，'
                              '是就立刻调用对应 MCP 工具（这一步必须做，不能跳过）；工具返回后不要复述播报内容，'
